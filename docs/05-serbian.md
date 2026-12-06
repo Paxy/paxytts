@@ -160,24 +160,29 @@ the most common bug in hand-rolled number code.
 | `22°C` | `dvadeset dva stepeni Celzijusa` | |
 | `€` / `$` / `&` | `evra` / `dolara` / `i` | |
 
-### Abbreviations are left alone (default)
+### Abbreviations: only the unpronounceable ones are spelled
 
-Earlier revisions expanded all-caps tokens into letter names (`SSH` → "es es ha"). Measured on the same sentence with
-ASR as the judge, that made the surrounding words worse (`Kupovina` → "Upovinno" with comma separators) while the
-letters themselves stayed ambiguous, so the transformation is **off by default** and the model reads acronyms the way
-its training data taught it.
-
-If you do want it, it is behind one switch:
+Serbian readers treat acronyms differently: `RAF` is said "raf", `LAN` "lan", `WAN` "van" — but `SSH`, `GPU`, `PDF`
+are spelled letter by letter. The server therefore **leaves acronyms untouched by default** and spells only the ones
+on an explicit list:
 
 ```bash
-Environment=TTS_ACRONYMS=1          # turn the expansion on
-Environment=TTS_ACR_SEP=" "         # separator between letters (space measured best; ", " adds pauses)
-Environment=TTS_ACR_SPELL=RAF,ETF,GPU,SSH    # always spell these
-Environment=TTS_ACR_WORDS=LAN,WAN,VLAN,RATEL # always read these as words
+Environment=TTS_ACR_SPELL="SSH,GPU,CPU,USB,API,PDF,HTTPS,HTTP,TCP,IP,DNS,DHCP,VPN,SQL,JSON,XML,CSV,URL,UUID,HDMI,SSD,HDD"
+Environment=TTS_ACRONYMS=0        # disable the list entirely
 ```
 
-With the switch on, the rule is: a 3–5 letter token with exactly one vowel that is not at the edge reads as a word
-(`LAN`, `WAN`, `SIM`); a vowel at the edge or no vowels at all gets spelled (`GPU`, `USB`, `SSH`); explicit lists win.
+| Input | Spoken as |
+|---|---|
+| `RAF`, `ETF`, `LAN`, `WAN`, `RATEL` | left as they are — the model says "raf", "lan", "van" |
+| `SSH` | `es es ha` |
+| `GPU`, `CPU` | `ge pe u`, `ce pe u` |
+| `HTTPS-a` | `ha te te pe es a` |
+
+Everything else in `prep_sr()` stays: Cyrillic → Latin, numbers, times, percentages, symbols.
+
+Why not a general rule? Tried: expanding *all* all-caps tokens (measured worse — the surrounding words degraded:
+`Kupovina` → "Upovinno" with comma separators), then a vowel-position heuristic (`RAF` came out spelled, which is
+wrong). A short explicit list is the only version that matched how these are actually said.
 
 ### Punctuation and symbols
 

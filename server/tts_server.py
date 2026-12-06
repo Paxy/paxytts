@@ -33,7 +33,7 @@ PORT = int(os.environ.get("TTS_PORT", "8781"))
 REF = os.environ.get("TTS_REF", "/opt/paxytts/ref/voice.wav")
 REF_EN = os.environ.get("TTS_REF_EN", "")        # klonirani glas i za engleski (prazno = podrazumevani)
 MIXED = os.environ.get("TTS_MIXED", "1") == "1"
-ACRONYMS = os.environ.get("TTS_ACRONYMS", "0") == "1"   # podrazumevano ISKLJUČENO: skraćenice idu kako model hoće   # mešane rečenice: sr/en deo po deo
+ACRONYMS = os.environ.get("TTS_ACRONYMS", "1") != "0"   # 1 = speluj SAMO one sa spiska; 0 = ne diraj ništa   # mešane rečenice: sr/en deo po deo
 EXAG = float(os.environ.get("TTS_EXAG", "0.3"))
 CFG = float(os.environ.get("TTS_CFG", "0.5"))
 VOICE = os.environ.get("TTS_VOICE", "dragana")
@@ -218,7 +218,7 @@ _VOWELS = "AEIOU"
 # Uvek spelovano (i kad bi po pravilu moglo da se čita kao reč): fakulteti, institucije…
 _ACR_SPELL = {t.strip().upper() for t in os.environ.get(
     "TTS_ACR_SPELL",
-    "RAF,ETF,MATF,FTN,PMF,PBF,RTS,MUP,BIA,ICAO,IATA,VAT,SSH,GPU,CPU,USB,API,PDF,HTTPS,HTTP,TCP,IP,DNS,DHCP,VPN,SQL,JSON,XML,CSV,URL,URI,UUID,SLA").split(",") if t.strip()}
+    "SSH,GPU,CPU,USB,API,PDF,HTTPS,HTTP,TCP,IP,DNS,DHCP,VPN,SQL,JSON,XML,CSV,URL,URI,UUID,SLA,HDMI,SSD,HDD").split(",") if t.strip()}
 # Uvek kao reč (dodatno na whitelist)
 _ACR_WORDS_EXTRA = {t.strip().upper() for t in os.environ.get("TTS_ACR_WORDS", "").split(",") if t.strip()}
 
@@ -265,17 +265,15 @@ def expand_acronyms(t: str) -> str:
     """SSH -> es es ha; PDV -> pe de ve; NATO ostaje reč."""
     def rep(m):
         tok = m.group(0)
-        if _read_as_word(tok):
-            return tok
-        if len(tok) == 1:                       # "I", "A" ostaju
+        if len(tok) == 1 or tok not in _ACR_SPELL:   # RAF, LAN, WAN... ostaju netaknuti
             return tok
         return _spell(tok)
     def rep_case(m):
-        """VLAN-a -> VLANa (kad se čita kao reč), PDV-om -> pe de ve om (kad se speluje)."""
+        """PDV-om -> pe de ve om (samo za spisak); RAF-u ostaje RAF u."""
         tok, suf = m.group(1), m.group(2)
-        if _read_as_word(tok):
-            return tok + suf
-        return _spell(tok) + " " + suf
+        if tok in _ACR_SPELL:
+            return _spell(tok) + " " + suf
+        return tok + " u" if suf in ("u", "a", "om", "em") else tok + "-" + suf
 
     t = re.sub(r"\b([A-ZČĆŠŽĐ]{2,6})-(\w{1,3})\b", rep_case, t)
     return re.sub(r"\b[A-ZČĆŠŽĐ]{2,6}\b", rep, t)
@@ -301,7 +299,7 @@ def prep_en(text: str) -> str:
     t = text
     if ACRONYMS:
         t = re.sub(r"\b[A-Z]{2,6}\b",
-                   lambda m: m.group(0) if _read_as_word(m.group(0)) else " ".join(m.group(0)), t)
+                   lambda m: " ".join(m.group(0)) if m.group(0) in _ACR_SPELL else m.group(0), t)
     return _clean_symbols(t)
 
 
