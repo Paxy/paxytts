@@ -160,6 +160,23 @@ the most common bug in hand-rolled number code.
 | `22°C` | `dvadeset dva stepeni Celzijusa` | |
 | `€` / `$` / `&` | `evra` / `dolara` / `i` | |
 
+### Abbreviations are spelled out
+
+A Serbian reader says "es es ha", not "ssh". The server expands all-caps tokens of 2–6 letters into Serbian letter
+names (`_LETTER_SR`), separated by spaces:
+
+| Input | Spoken as |
+|---|---|
+| `SSH` | `es es ha` |
+| `PDV-om` | `pe de ve om` |
+| `API` | `a pe i` |
+| `RAF` | `er a ef` |
+| `NATO`, `NASA`, `RAM` | left alone — these are read as words (`_ACR_WORDY`) |
+
+Letters joined by **spaces** measured better than commas (commas changed the prosody of the whole sentence: measured
+`Kupovina` → "Upovinno" with commas, clean with spaces). `TTS_ACR_SEP=", "` switches if you prefer pauses, and
+`TTS_ACRONYMS=0` disables the expansion entirely for A/B tests.
+
 ### Punctuation and symbols
 
 - `:` and `;` → `.` (a pause; leaving them makes the model stall or swallow the next word)

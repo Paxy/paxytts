@@ -32,7 +32,8 @@ ENGINE = os.environ.get("TTS_ENGINE", "chatterbox")
 PORT = int(os.environ.get("TTS_PORT", "8781"))
 REF = os.environ.get("TTS_REF", "/opt/paxytts/ref/voice.wav")
 REF_EN = os.environ.get("TTS_REF_EN", "")        # klonirani glas i za engleski (prazno = podrazumevani)
-MIXED = os.environ.get("TTS_MIXED", "1") == "1"   # mešane rečenice: sr/en deo po deo
+MIXED = os.environ.get("TTS_MIXED", "1") == "1"
+ACRONYMS = os.environ.get("TTS_ACRONYMS", "1") != "0"   # 0 = ne diraj skraćenice (za A/B test)   # mešane rečenice: sr/en deo po deo
 EXAG = float(os.environ.get("TTS_EXAG", "0.3"))
 CFG = float(os.environ.get("TTS_CFG", "0.5"))
 VOICE = os.environ.get("TTS_VOICE", "dragana")
@@ -200,8 +201,51 @@ def _clean_symbols(t: str) -> str:
     return t.strip()
 
 
+
+# --- skraćenice se speluju (SSH -> "es es ha"), osim onih koje se čitaju kao reč ---
+_LETTER_SR = {
+    "a": "a", "b": "be", "c": "ce", "č": "če", "ć": "će", "d": "de", "dž": "dž", "đ": "đ",
+    "e": "e", "f": "ef", "g": "ge", "h": "ha", "i": "i", "j": "je", "k": "ka", "l": "el",
+    "lj": "elj", "m": "em", "n": "en", "nj": "enj", "o": "o", "p": "pe", "q": "ku", "r": "er",
+    "s": "es", "t": "te", "u": "u", "v": "ve", "w": "duplo ve", "x": "iks", "y": "ipsilon",
+    "z": "ze", "ž": "že", "š": "še",
+}
+_ACR_WORDY = {"NASA", "UNESCO", "RADAR", "LASER", "COVID", "SIM", "PIN", "ROM", "RAM",
+              "NATO", "KFOR", "UNICEF", "AIDS", "SIDA", "IKEA", "FIFA", "UEFA"}
+
+
+def _spell(tok: str) -> str:
+    low = tok.lower()
+    out = []
+    i = 0
+    while i < len(low):
+        two = low[i:i + 2]
+        if two in ("dž", "lj", "nj"):
+            out.append(_LETTER_SR[two])
+            i += 2
+        else:
+            out.append(_LETTER_SR.get(low[i], low[i]))
+            i += 1
+    sep = os.environ.get("TTS_ACR_SEP", " ")   # razmak ili ", "
+    return sep.join(out)
+
+
+def expand_acronyms(t: str) -> str:
+    """SSH -> es es ha; PDV -> pe de ve; NATO ostaje reč."""
+    def rep(m):
+        tok = m.group(0)
+        if tok in _ACR_WORDY:
+            return tok
+        if len(tok) == 1:                       # "I", "A" ostaju
+            return tok
+        return _spell(tok)
+    return re.sub(r"\b[A-ZČĆŠŽĐ]{2,6}\b", rep, t)
+
+
 def prep_sr(text: str) -> str:
     out = "".join(_CYR.get(ch, ch) for ch in text)
+    if ACRONYMS:
+        out = expand_acronyms(out)
     out = _norm_numbers(out)
     out = re.sub(r"(\d{1,2}):(\d{2})",
                  lambda m: num2sr(int(m.group(1))) + " i " + num2sr(int(m.group(2))), out)
@@ -214,7 +258,10 @@ def prep_sr(text: str) -> str:
 
 
 def prep_en(text: str) -> str:
-    return _clean_symbols(text)
+    """Engleski: skraćenice se odvajaju razmakom da ih model pročita slovo po slovo."""
+    t = re.sub(r"\b[A-Z]{2,6}\b",
+               lambda m: m.group(0) if m.group(0) in _ACR_WORDY else " ".join(m.group(0)), text)
+    return _clean_symbols(t)
 
 
 _WORD = re.compile(r"[A-Za-zČĆŠŽĐčćšžđ]+|\d+|[^\s]", re.U)
