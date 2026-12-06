@@ -319,6 +319,7 @@ public class Reader {
                             ensurePrefetcher(myGen);
                             pcm = awaitCached(k, myGen, sentences.get(k));
                         }
+
                         if (myGen != gen) {
                             return;
                         }
@@ -450,7 +451,7 @@ public class Reader {
                     while (myGen == gen) {
                         int cur = index;
                         int target = -1;
-                        for (int i = cur + 1; i <= Math.min(cur + LOOKAHEAD, sentences.size() - 1); i++) {
+                        for (int i = cur; i <= Math.min(cur + LOOKAHEAD, sentences.size() - 1); i++) {
                             if (!cacheHas(i) && !inflight.contains(i)) {
                                 target = i;
                                 break;
@@ -482,13 +483,16 @@ public class Reader {
         }, "reader-prefetch").start();
     }
 
-    /** Sačekaj da prefetch ubaci rečenicu u keš (do 45 s), pa je uzmi. */
+    /** Sačekaj da prefetch ubaci rečenicu u keš; ako niko ne radi na njoj, uradi sam. */
     private byte[] awaitCached(int k, int myGen, String sentence) {
         long deadline = System.currentTimeMillis() + 45000;
         while (System.currentTimeMillis() < deadline && myGen == gen) {
             byte[] b = cacheGet(k);
             if (b != null) {
                 return b;
+            }
+            if (!prefetching && !inflight.contains(k)) {
+                break;                      // niko je ne sprema — preuzimam ja
             }
             try {
                 Thread.sleep(40);
@@ -497,27 +501,18 @@ public class Reader {
                 break;
             }
         }
-        if (!inflight.add(k)) {
-            // prefetch nit ga već radi — sačekaj je još malo
-            long dl2 = System.currentTimeMillis() + 15000;
-            while (System.currentTimeMillis() < dl2 && myGen == gen) {
-                byte[] b2 = cacheGet(k);
-                if (b2 != null) {
-                    return b2;
-                }
-                try {
-                    Thread.sleep(50);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
+        byte[] b = cacheGet(k);
+        if (b != null) {
+            return b;
+        }
+        if (inflight.add(k)) {               // samo jedan zahtev u letu za istu rečenicu
+            try {
+                return fetch(sentence);
+            } finally {
+                inflight.remove(k);
             }
         }
-        try {
-            return fetch(sentence);
-        } finally {
-            inflight.remove(k);
-        }
+        return null;
     }
 
     /** Sinteza jednog komada (koristi je prefetch nit). */
@@ -549,13 +544,7 @@ public class Reader {
 
     // ---------- audio ----------
 
-    private void playPcm(byte[] pcm, int sentenceIndex, int myGen) throws InterruptedException {
-        if (myGen != gen) {
-            return;
-        }
-        int min = AudioTrack.getMinBufferSize(TtsClient.SAMPLE_RATE,
-                AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        int size = Math.max(min, 32768);
+    private AudioTrack newTrack(int size) {
         AudioTrack t = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -569,14 +558,27 @@ public class Reader {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setBufferSizeInBytes(size)
                 .build();
-        track = t;
+        t.play();
         try {
             t.setPlaybackParams(new PlaybackParams().setSpeed(speed).setPitch(1.0f));
         } catch (Exception e) {
             Log.w(TAG, "brzina nije primenjena: " + e.getMessage());
         }
-        t.play();
+        return t;
+    }
+
+    private void playPcm(byte[] pcm, int sentenceIndex, int myGen) throws InterruptedException {
+        if (myGen != gen) {
+            return;
+        }
+        int min = AudioTrack.getMinBufferSize(TtsClient.SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        int size = Math.max(min, 32768);
+        AudioTrack t = newTrack(size);
+        track = t;
         int off = 0;
+        int restarts = 0;
+        long headAtStart = System.currentTimeMillis();
         try {
             while (off < pcm.length) {
                 if (myGen != gen) {
@@ -587,8 +589,11 @@ public class Reader {
                     continue;
                 }
                 int n = Math.min(size, pcm.length - off);
-                t.write(pcm, off, n);
-                off += n;
+                int wrote = t.write(pcm, off, n);
+                if (wrote <= 0) {
+                    break;
+                }
+                off += wrote;
             }
             long frames = pcm.length / 2L;
             while (myGen == gen && t.getPlaybackHeadPosition() < frames) {
@@ -596,8 +601,23 @@ public class Reader {
                     Thread.sleep(60);
                     continue;
                 }
+                // watchdog: ako se glava ne pomeri 3 s, kanal je zaglavio — napravi nov i nastavi
+                if (t.getPlaybackHeadPosition() == 0
+                        && System.currentTimeMillis() - headAtStart > 3000 && restarts < 2) {
+                    restarts++;
+                    Log.w(TAG, "kanal stoji, restart " + restarts);
+                    try {
+                        t.stop();
+                        t.release();
+                    } catch (Exception ignored) {
+                    }
+                    t = newTrack(size);
+                    track = t;
+                    t.write(pcm, 0, pcm.length);
+                    headAtStart = System.currentTimeMillis();
+                    continue;
+                }
                 float done = (float) t.getPlaybackHeadPosition() / Math.max(1, frames);
-
                 postProgress(sentenceIndex, done, myGen);
                 Thread.sleep(120);
             }
