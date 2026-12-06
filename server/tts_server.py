@@ -125,7 +125,10 @@ def detect_lang(text: str, hint: str = "") -> str:
         return "en"
     if sr > en:
         return "sr"
-    return hint or ("sr" if diacritics else "en")
+    # bez ikakvog signala ne pretpostavljamo engleski — srpski je podrazumevani jezik
+    if hint:
+        return hint
+    return "en" if (en and en > sr) else "sr"
 
 
 # ---------------- priprema teksta za srpski model ----------------

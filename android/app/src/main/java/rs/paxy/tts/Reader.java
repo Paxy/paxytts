@@ -200,13 +200,17 @@ public class Reader {
         }, "reader-url").start();
     }
 
-    /** Postavlja tekst i priprema listu rečenica (ne pušta sam). */
+    /** Postavlja tekst i priprema listu rečenica (ne pušta sam). Uvek počinje od prve rečenice. */
     public void setText(String text) {
+        final int myGen = ++gen;      // prekini sve što je radilo na prethodnom tekstu
+        cancelInflight();
+        stopTrack();
+        paused = false;
+        index = 0;                    // novi sadržaj uvek kreće od početka
         sentences.clear();
         sentences.addAll(TtsClient.splitSentences(text));
         cacheReset();
         final List<String> copy = new ArrayList<>(sentences);
-        final int myGen = gen;
         ui.post(new Runnable() {
             @Override
             public void run() {
