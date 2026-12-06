@@ -33,7 +33,7 @@ PORT = int(os.environ.get("TTS_PORT", "8781"))
 REF = os.environ.get("TTS_REF", "/opt/paxytts/ref/voice.wav")
 REF_EN = os.environ.get("TTS_REF_EN", "")        # klonirani glas i za engleski (prazno = podrazumevani)
 MIXED = os.environ.get("TTS_MIXED", "1") == "1"
-ACRONYMS = os.environ.get("TTS_ACRONYMS", "1") != "0"   # 0 = ne diraj skraćenice (za A/B test)   # mešane rečenice: sr/en deo po deo
+ACRONYMS = os.environ.get("TTS_ACRONYMS", "0") == "1"   # podrazumevano ISKLJUČENO: skraćenice idu kako model hoće   # mešane rečenice: sr/en deo po deo
 EXAG = float(os.environ.get("TTS_EXAG", "0.3"))
 CFG = float(os.environ.get("TTS_CFG", "0.5"))
 VOICE = os.environ.get("TTS_VOICE", "dragana")
@@ -297,9 +297,11 @@ def prep_sr(text: str) -> str:
 
 
 def prep_en(text: str) -> str:
-    """Engleski: skraćenice se odvajaju razmakom da ih model pročita slovo po slovo."""
-    t = re.sub(r"\b[A-Z]{2,6}\b",
-               lambda m: m.group(0) if m.group(0) in _ACR_WORDY else " ".join(m.group(0)), text)
+    """Engleski: bez diranja skraćenica (opciono se uključi kroz TTS_ACRONYMS=1)."""
+    t = text
+    if ACRONYMS:
+        t = re.sub(r"\b[A-Z]{2,6}\b",
+                   lambda m: m.group(0) if _read_as_word(m.group(0)) else " ".join(m.group(0)), t)
     return _clean_symbols(t)
 
 

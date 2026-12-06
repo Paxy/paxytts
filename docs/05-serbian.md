@@ -160,34 +160,24 @@ the most common bug in hand-rolled number code.
 | `22°C` | `dvadeset dva stepeni Celzijusa` | |
 | `€` / `$` / `&` | `evra` / `dolara` / `i` | |
 
-### Abbreviations are spelled out
+### Abbreviations are left alone (default)
 
-A Serbian reader says "es es ha", not "ssh". The server expands all-caps tokens of 2–6 letters into Serbian letter
-names (`_LETTER_SR`), separated by spaces:
+Earlier revisions expanded all-caps tokens into letter names (`SSH` → "es es ha"). Measured on the same sentence with
+ASR as the judge, that made the surrounding words worse (`Kupovina` → "Upovinno" with comma separators) while the
+letters themselves stayed ambiguous, so the transformation is **off by default** and the model reads acronyms the way
+its training data taught it.
 
-| Input | Spoken as |
-|---|---|
-| `SSH` | `es es ha` |
-| `PDV-om` | `pe de ve om` |
-| `API` | `a pe i` |
-| `RAF` | `er a ef` |
-| `NATO`, `NASA`, `RAM` | left alone — these are read as words (`_ACR_WORDY`) |
-| `LAN`, `WAN`, `VLAN`, `SIM`, `RATEL` | read as words — see the heuristic below |
+If you do want it, it is behind one switch:
 
-**Word or letters?** Two rules decide, because Serbian does both:
+```bash
+Environment=TTS_ACRONYMS=1          # turn the expansion on
+Environment=TTS_ACR_SEP=" "         # separator between letters (space measured best; ", " adds pauses)
+Environment=TTS_ACR_SPELL=RAF,ETF,GPU,SSH    # always spell these
+Environment=TTS_ACR_WORDS=LAN,WAN,VLAN,RATEL # always read these as words
+```
 
-1. explicit lists — `TTS_ACR_SPELL` (always spell: `RAF`, `ETF`, `MATF`, `GPU`, `CPU`, `SSH`, `API`, `PDF`, `HTTPS`…)
-   and `TTS_ACR_WORDS` (always read as a word);
-2. otherwise a phonetic heuristic — a 3–5 letter token with exactly one vowel that is *not* at the edge is read as a
-   word (`LAN`, `WAN`, `RAM`, `SIM`, `PIN`, `VLAN`), while one with a vowel at the edge is spelled (`GPU`, `CPU`,
-   `USB`, `API`, `RAF` is in the spell list because faculties are always spelled).
-
-Both lists are environment variables, so you tune them without touching code:
-`TTS_ACR_SPELL="RAF,ETF,PMF,WIFI" TTS_ACR_WORDS="FON,RATEL,NIS"`.
-
-Letters joined by **spaces** measured better than commas (commas changed the prosody of the whole sentence: measured
-`Kupovina` → "Upovinno" with commas, clean with spaces). `TTS_ACR_SEP=", "` switches if you prefer pauses, and
-`TTS_ACRONYMS=0` disables the expansion entirely for A/B tests.
+With the switch on, the rule is: a 3–5 letter token with exactly one vowel that is not at the edge reads as a word
+(`LAN`, `WAN`, `SIM`); a vowel at the edge or no vowels at all gets spelled (`GPU`, `USB`, `SSH`); explicit lists win.
 
 ### Punctuation and symbols
 
