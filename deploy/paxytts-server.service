@@ -1,0 +1,26 @@
+# GPU engine (Chatterbox, Serbian + English). Copy to /etc/systemd/system/.
+[Unit]
+Description=TTS server (Chatterbox, GPU)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tts
+WorkingDirectory=/opt/paxytts
+Environment=TTS_ENGINE=chatterbox
+Environment=TTS_DEVICE=cuda
+Environment=TTS_PORT=8781
+Environment=TTS_REF=/opt/paxytts/ref/voice.wav
+Environment=TTS_CKPT_DIR=/opt/paxytts/ckpt
+Environment=TTS_EXAG=0.3
+Environment=TTS_CFG=0.5
+# Environment=SR_T3_REPO=nikolaknezevic/chatterbox-serbian-t3
+# Environment=SR_T3_FILE=t3_sr.safetensors
+ExecStart=/opt/paxytts/venv/bin/python /opt/paxytts/tts_server.py
+Restart=on-failure
+RestartSec=30
+StartLimitBurst=3
+
+[Install]
+WantedBy=multi-user.target

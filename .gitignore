@@ -1,0 +1,33 @@
+# python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# secrets — never commit these
+*.token
+token
+.env
+*.pem
+*.key
+ref/*.wav
+
+# android / gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# models / audio
+ckpt/
+*.safetensors
+*.pt
+*.wav
+*.pcm
+*.onnx

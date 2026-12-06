@@ -1,0 +1,21 @@
+# Optional CPU fallback engine (StyleTTS2). Second instance, same script, different port.
+[Unit]
+Description=TTS fallback (StyleTTS2, CPU)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tts
+WorkingDirectory=/opt/paxytts
+Environment=TTS_ENGINE=styletts2
+Environment=TTS_DEVICE=cpu
+Environment=TTS_PORT=8782
+Environment=TTS_VOICE=dragana
+Environment=STYLETTS_DIR=/opt/paxytts/styletts2
+ExecStart=/opt/paxytts/venv/bin/python /opt/paxytts/tts_server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

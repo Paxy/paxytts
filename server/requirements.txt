@@ -1,0 +1,22 @@
+# Runtime for the TTS server.
+# Install torch/torchaudio FIRST, matching your CUDA, then:  pip install -r requirements.txt
+# NOTE: chatterbox-tts pins torch==2.6.0 and pulls a huge CUDA wheel set. If you already have a
+# working torch, install the package without its deps and add the small ones manually:
+#     pip install --no-deps chatterbox-tts
+#     pip install "numpy<2" "librosa==0.11.0" s3tokenizer resemble-perth conformer==0.3.2 \
+#                 safetensors spacy-pkuseg pykakasi pyloudnorm omegaconf diffusers
+fastapi>=0.110
+uvicorn>=0.29
+pydantic>=2
+numpy<2
+safetensors
+librosa==0.11.0
+s3tokenizer
+resemble-perth
+conformer==0.3.2
+pykakasi
+pyloudnorm
+omegaconf
+spacy-pkuseg
+diffusers
+huggingface_hub

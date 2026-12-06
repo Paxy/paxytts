@@ -1,0 +1,28 @@
+# Gateway (runs on an always-on machine: NAS, Raspberry Pi, small LXC...).
+# Copy to /etc/systemd/system/ and edit the Environment lines.
+[Unit]
+Description=TTS gateway (wake on demand, idle shutdown, token auth, page reader)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=GW_PORT=8790
+Environment=TTS_HOST=192.168.1.50
+Environment=GPU_PORT=8781
+Environment=CPU_PORT=8782
+Environment=IDLE_TTL=300
+Environment=TOKEN_FILE=/etc/paxytts/token
+# Wake-on-LAN (install `wakeonlan` or use `etherwake`):
+Environment=WAKE_CMD=/usr/bin/wakeonlan AA:BB:CC:DD:EE:FF
+# Suspend over SSH with a key that may run `systemctl suspend` without a password:
+Environment=SLEEP_CMD=/usr/bin/ssh -o BatchMode=yes tts@192.168.1.50 sudo -n systemctl suspend
+# OPTIONAL: stop the box's own desktop idle-suspend while you are reading (Cinnamon/GNOME example)
+#Environment=INHIBIT_CMD=/usr/bin/ssh tts@192.168.1.50 "XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus gsettings set org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-type nothing"
+#Environment=ALLOW_INHIBIT_CMD=/usr/bin/ssh tts@192.168.1.50 "XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus gsettings set org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-type suspend"
+ExecStart=/usr/bin/python3 /opt/paxytts/tts_gateway.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

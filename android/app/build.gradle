@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+def appVersion = "1.23"
+def appVersionCode = 24
+
+android {
+    namespace 'rs.paxy.tts'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "rs.paxy.tts"
+        minSdk 24
+        targetSdk 34
+        versionCode appVersionCode
+        versionName appVersion
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+}
+
+androidComponents {
+    onVariants(selector().all(), { v ->
+        v.outputs.each { o -> o.outputFileName.set("paxytts-${appVersion}.apk") }
+    })
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

@@ -1,0 +1,82 @@
+package rs.paxy.tts;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.List;
+
+public class TtsClientTest {
+
+    @Test
+    public void urlImaFormatITekst() {
+        String u = TtsClient.buildUrl("http://192.168.1.50:8781", "Mašina za veš.", "dragana", "pcm16");
+        assertTrue(u.startsWith("http://192.168.1.50:8781/tts?fmt=pcm16&text="));
+        assertTrue(u.contains("&voice=dragana"));
+        assertTrue("dijakritika mora biti URL-encoded", u.contains("%C5%A1") || u.contains("%C5%A0"));
+    }
+
+    @Test
+    public void prazanBaseKoristiDefault() {
+        assertEquals(TtsClient.DEFAULT_BASE + "/health", TtsClient.healthUrl("  "));
+    }
+
+    @Test
+    public void healthUrlSkidaVisakKose() {
+        assertEquals("http://x:1/health", TtsClient.healthUrl("http://x:1/"));
+    }
+
+    @Test
+    public void deliNaRecenice() {
+        List<String> p = TtsClient.splitSentences(
+                "Prva rečenica je sasvim dovoljno dugačka za sebe. Druga je takođe dovoljno dugačka! Treća rečenica?");
+        assertEquals(3, p.size());
+        assertEquals("Prva rečenica je sasvim dovoljno dugačka za sebe.", p.get(0));
+        assertEquals("Treća rečenica?", p.get(2));
+    }
+
+    @Test
+    public void kratkeSeSpajaju() {
+        // "Da." i "Naravno." su prekratki da budu zasebni zahtevi
+        List<String> p = TtsClient.splitSentences("Da. Naravno. Idemo dalje sa dužom rečenicom koja nosi smisao.");
+        assertTrue("kratki isečci se spajaju", p.size() <= 2);
+    }
+
+    @Test
+    public void svakiKomadJeZatvoren() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 60; i++) {
+            sb.append("reč").append(i).append(' ');
+        }
+        for (String s : TtsClient.splitSentences(sb.toString())) {
+            char c = s.charAt(s.length() - 1);
+            assertTrue("komad mora da se završi interpunkcijom: " + s, c == '.' || c == '!' || c == '?');
+        }
+    }
+
+    @Test
+    public void kratkeTackeNePravePrazneKomade() {
+        List<String> p = TtsClient.splitSentences("npr. ovo je test.");
+        assertEquals(1, p.size());
+    }
+
+    @Test
+    public void dugackoTekstSeDeliNaKomade() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 40; i++) {
+            sb.append("reč").append(i).append(' ');
+        }
+        List<String> p = TtsClient.splitSentences(sb.toString());
+        assertTrue("dug tekst mora biti podeljen", p.size() >= 2);
+        for (String s : p) {
+            assertTrue("komad ne sme biti ogroman", s.length() <= 221);
+        }
+    }
+
+    @Test
+    public void prazanTekstNemaKomada() {
+        assertTrue(TtsClient.splitSentences("   ").isEmpty());
+        assertTrue(TtsClient.splitSentences(null).isEmpty());
+    }
+}

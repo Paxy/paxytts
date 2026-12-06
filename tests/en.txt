@@ -1,0 +1,5 @@
+Good morning, how are you today?
+The current room temperature is 22 degrees and the humidity is 45 percent.
+The meeting is scheduled for 13:45 in room 2012.
+The price is 1,250.00 dinars including VAT.
+Please send the report by Friday.

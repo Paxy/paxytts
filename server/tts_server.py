@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""PaxyTTS server — srpski (Chatterbox srpski T3 / StyleTTS2) i engleski (Chatterbox stock T3).
+
+Endpoints
+  GET  /health                          -> status, engine, languages, load_s
+  GET  /tts?text=...&fmt=wav|pcm16&lang=auto|sr|en
+  POST /tts {"text": ..., "fmt": ..., "lang": ...}
+
+Env
+  TTS_ENGINE=chatterbox|styletts2   (default chatterbox)
+  TTS_PORT=8781
+  TTS_REF=/opt/paxytts/ref/voice.wav (referentni glas za srpski)
+  TTS_EXAG=0.3  TTS_CFG=0.5
+  TTS_VOICE=dragana                  (styletts2 preset)
+  TTS_DEVICE=auto|cpu|cuda
+"""
+from __future__ import annotations
+
+import collections
+import io
+import os
+import re
+import threading
+import time
+import wave
+
+import numpy as np
+from fastapi import FastAPI, HTTPException, Query, Response
+from pydantic import BaseModel
+
+ENGINE = os.environ.get("TTS_ENGINE", "chatterbox")
+PORT = int(os.environ.get("TTS_PORT", "8781"))
+REF = os.environ.get("TTS_REF", "/opt/paxytts/ref/voice.wav")
+REF_EN = os.environ.get("TTS_REF_EN", "")        # klonirani glas i za engleski (prazno = podrazumevani)
+MIXED = os.environ.get("TTS_MIXED", "1") == "1"   # mešane rečenice: sr/en deo po deo
+EXAG = float(os.environ.get("TTS_EXAG", "0.3"))
+CFG = float(os.environ.get("TTS_CFG", "0.5"))
+VOICE = os.environ.get("TTS_VOICE", "dragana")
+DEVICE = os.environ.get("TTS_DEVICE", "auto")
+SR = 24000
+
+app = FastAPI(title="PaxyTTS")
+
+# --- LRU keš PCM-a: brzi skokovi po tekstu koji je već pročitan ne diraju GPU ---
+_CACHE_MAX_BYTES = int(os.environ.get("TTS_CACHE_MB", "96")) * 1024 * 1024
+_cache: "collections.OrderedDict[tuple, bytes]" = collections.OrderedDict()
+_cache_bytes = 0
+_cache_lock = threading.Lock()
+_synth_lock = threading.Lock()          # GPU radi jednu stvar u trenutku
+_stats = {"hits": 0, "misses": 0, "busy": 0}
+_waiting = 0                              # koliko zahteva čeka na GPU
+
+
+def _cache_get(key):
+    global _cache_bytes
+    with _cache_lock:
+        pcm = _cache.get(key)
+        if pcm is None:
+            _stats["misses"] += 1
+            return None
+        _cache.move_to_end(key)
+        _stats["hits"] += 1
+        return pcm
+
+
+def _cache_put(key, pcm: bytes):
+    global _cache_bytes
+    if len(pcm) > _CACHE_MAX_BYTES // 4:
+        return
+    with _cache_lock:
+        if key in _cache:
+            _cache_bytes -= len(_cache[key])
+            del _cache[key]
+        _cache[key] = pcm
+        _cache_bytes += len(pcm)
+        while _cache_bytes > _CACHE_MAX_BYTES and _cache:
+            _, old = _cache.popitem(last=False)
+            _cache_bytes -= len(old)
+_lock = threading.Lock()
+_st: dict = {"ready": False, "load_s": None, "error": None, "model": None, "engine": ENGINE,
+             "t3": {}, "langs": []}
+
+# ---------------- detekcija jezika ----------------
+_EN_WORDS = re.compile(r"\b(the|and|is|are|was|were|you|your|of|to|in|for|with|that|this|have|has|will|"
+                       r"not|but|from|they|what|when|where|which|would|could|should|there|about|after|"
+                       r"before|because|while|please|hello|thank|good|morning|evening)\b", re.I)
+_SR_WORDS = re.compile(r"\b(je|su|se|na|da|sa|za|od|u|i|ne|koji|koja|koje|ali|ili|pri|smo|ste|nije|"
+                       r"ako|kada|gde|šta|ovo|ono|može|treba|ima|nema)\b", re.I)
+
+
+_EN_HINT = re.compile(r"\b(the|and|is|are|was|were|you|your|of|to|in|for|with|that|this|have|has|will|"
+                      r"not|but|from|they|what|when|where|which|would|could|should|there|about|after|"
+                      r"before|because|while|please|hello|thank|good|morning|evening|also|more|only|"
+                      r"just|than|then|them|our|out|up|down|over|into|we|it|its|as|at|by|on|or|if)\b", re.I)
+_SR_HINT = re.compile(r"\b(je|su|se|na|da|sa|za|od|u|i|ne|koji|koja|koje|ali|ili|pri|smo|ste|nije|"
+                      r"ako|kada|gde|šta|ovo|ono|može|treba|ima|nema|biti|bio|bila|sve|još|samo|"
+                      r"već|posle|pre|između|kroz|kod|bez|iz|do|kao|jer|zato|tako|njegov|njen)\b", re.I)
+
+
+def detect_lang(text: str, hint: str = "") -> str:
+    """Jezik rečenice: ćirilica je uvek srpski; inače odnos engleskih i srpskih stop-reči.
+
+    Za vrlo kratke rečenice ("Nastavi.", "Read more.") nema dovoljno signala — tada nasleđujemo
+    jezik prethodne rečenice preko `hint` (klijent ga šalje kao lang_hint).
+    """
+    if re.search(r"[\u0400-\u04FF]", text):
+        return "sr"
+    low = text.lower()
+    words = re.findall(r"[a-zčćšžđ]+", low)
+    if not words:
+        return hint or "sr"
+    diacritics = sum(low.count(c) for c in "čćšžđ")
+    en = len(_EN_HINT.findall(low))
+    sr = len(_SR_HINT.findall(low))
+    # kratko: manje od 4 reči i nema jasnog signala -> nasledi
+    if len(words) < 4 and abs(en - sr) < 2:
+        # nema signala: nasledi prethodni jezik; ako ga nema, "sr" osim kad ima engleskih reči
+        if hint:
+            return hint
+        return "en" if en and en > sr else "sr"
+    if diacritics and en <= sr:
+        return "sr"
+    if en > sr and (en / max(1, len(words))) >= 0.15:
+        return "en"
+    if sr > en:
+        return "sr"
+    return hint or ("sr" if diacritics else "en")
+
+
+# ---------------- priprema teksta za srpski model ----------------
+_CYR = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "ђ": "đ", "е": "e", "ж": "ž",
+    "з": "z", "и": "i", "ј": "j", "к": "k", "л": "l", "љ": "lj", "м": "m", "н": "n",
+    "њ": "nj", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "ћ": "ć", "у": "u",
+    "ф": "f", "х": "h", "ц": "c", "ч": "č", "џ": "dž", "ш": "š",
+}
+_CYR.update({k.upper(): v[0].upper() + v[1:] for k, v in list(_CYR.items())})
+
+_JED = ["nula", "jedan", "dva", "tri", "četiri", "pet", "šest", "sedam", "osam", "devet",
+        "deset", "jedanaest", "dvanaest", "trinaest", "četrnaest", "petnaest", "šesnaest",
+        "sedamnaest", "osamnaest", "devetnaest"]
+_DES = ["", "", "dvadeset", "trideset", "četrdeset", "pedeset", "šezdeset", "sedamdeset",
+        "osamdeset", "devedeset"]
+
+
+def _do999(n: int) -> str:
+    if n < 20:
+        return _JED[n]
+    if n < 100:
+        d, j = divmod(n, 10)
+        return _DES[d] + ("" if j == 0 else " " + _JED[j])
+    s, r = divmod(n, 100)
+    hund = {1: "sto", 2: "dvesta", 3: "trista", 4: "četiristo", 5: "petsto",
+            6: "šeststo", 7: "sedamsto", 8: "osamsto", 9: "devetsto"}[s]
+    return hund + ("" if r == 0 else " " + _do999(r))
+
+
+def num2sr(n: int) -> str:
+    if n < 1000:
+        return _do999(n)
+    if n < 1_000_000:
+        t, r = divmod(n, 1000)
+        if t == 1:
+            head = "hiljadu"
+        elif t == 2:
+            head = "dve hiljade"
+        elif t in (3, 4):
+            head = _do999(t) + " hiljade"
+        else:
+            head = _do999(t) + " hiljada"
+        return head + ("" if r == 0 else " " + _do999(r))
+    return " ".join(num2sr(int(c)) for c in str(n))
+
+
+def _norm_numbers(t: str) -> str:
+    """1.250 / 1,250 -> 1250 ; ,00 se briše; ,NN -> 'zarez' + cifre pojedinačno."""
+    t = re.sub(r"(?<=\d)[.,](?=\d{3}(?!\d))", "", t)
+    t = re.sub(r",0{2}(?!\d)", "", t)
+    t = re.sub(r"(?<=\d),(\d{1,2})(?!\d)",
+               lambda m: " zarez " + " ".join(_JED[int(d)] for d in m.group(1)), t)
+    return t
+
+
+def _clean_symbols(t: str) -> str:
+    """Znakovi koje model ne izgovara lepo: : ; navodnici, zagrade, crte, & € $ ° ..."""
+    t = re.sub(r"\s*[—–…]+\s*", ". ", t)
+    t = re.sub(r"[„“”\"«»'’‘`]", "", t)
+    t = re.sub(r"[()\[\]{}<>]", " ", t)
+    t = t.replace(":", ".").replace(";", ".")
+    t = t.replace("&", " i ").replace("€", " evra ").replace("$", " dolara ")
+    t = t.replace("°C", " stepeni Celzijusa ").replace("°", " stepeni ")
+    t = re.sub(r"[\\/|*#@^_~+=]", " ", t)
+    t = re.sub(r"(?<=\w)-(?=\w)", " ", t)      # PDV-om -> PDV om
+    t = re.sub(r"-{2,}", " ", t)
+    t = re.sub(r"\s*\.\s*(?=[,.!?])", "", t)
+    t = re.sub(r"\s+\.", ".", t)
+    t = re.sub(r"\.(?=\S)", ". ", t)
+    t = re.sub(r"\.{2,}", ".", t)
+    t = re.sub(r"\s+", " ", t)
+    return t.strip()
+
+
+def prep_sr(text: str) -> str:
+    out = "".join(_CYR.get(ch, ch) for ch in text)
+    out = _norm_numbers(out)
+    out = re.sub(r"(\d{1,2}):(\d{2})",
+                 lambda m: num2sr(int(m.group(1))) + " i " + num2sr(int(m.group(2))), out)
+    out = re.sub(r"(\d+)\s*:\s*(\d+)",
+                 lambda m: num2sr(int(m.group(1))) + " prema " + num2sr(int(m.group(2))), out)
+    out = re.sub(r"(\d+)\s*%", lambda m: num2sr(int(m.group(1))) + " posto", out)
+    out = re.sub(r"\d+", lambda m: num2sr(int(m.group(0))), out)
+    out = _clean_symbols(out)
+    return out
+
+
+def prep_en(text: str) -> str:
+    return _clean_symbols(text)
+
+
+_WORD = re.compile(r"[A-Za-zČĆŠŽĐčćšžđ]+|\d+|[^\s]", re.U)
+_SEG_SPLIT = re.compile(r"([:;()\[\]„“\"\u2014\u2013]+|\s-\s)")
+
+
+def _seg_score(seg: str) -> tuple[float, float, int]:
+    """(en_ratio, sr_ratio, broj_slova) za segment."""
+    words = [w for w in re.findall(r"[A-Za-zČĆŠŽĐčćšžđ]+", seg, re.U)]
+    if not words:
+        return 0.0, 0.0, 0
+    low = " ".join(words).lower()
+    diacritics = sum(low.count(c) for c in "čćšžđ")
+    en = len(_EN_HINT.findall(low))
+    sr = len(_SR_HINT.findall(low))
+    n = len(words)
+    return en / n, (sr + diacritics) / n, n
+
+
+def split_by_lang(text: str) -> list[tuple[str, str]]:
+    """Deli rečenicu na delove po jeziku — samo kad je smena jezika očigledna.
+
+    Granice su prirodne pauze (dvotačka, zagrada, navodnik, crta). Deo se proglašava engleskim kada
+    engleske funkcijske reči čine >=30% njegovih reči; srpskim kada ima naše dijakritike ili >=20%
+    srpskih funkcijskih reči. Sve ostalo nasleđuje jezik suseda. Vraća [] kada nema jasne smene.
+    """
+    if not text.strip():
+        return []
+    raw = _SEG_SPLIT.split(text)
+    segs: list[list] = []          # [lang, tekst]
+    for chunk in raw:
+        if not chunk or not chunk.strip():
+            continue
+        if _SEG_SPLIT.fullmatch(chunk):
+            # interpunkcija ostaje uz prethodni segment
+            if segs:
+                segs[-1][1] += chunk
+            continue
+        en_r, sr_r, n = _seg_score(chunk)
+        if n < 3:
+            lang = None
+        elif en_r >= 0.30 and en_r > sr_r:
+            lang = "en"
+        elif sr_r >= 0.20:
+            lang = "sr"
+        else:
+            lang = None
+        if segs and (lang is None or lang == segs[-1][0]):
+            segs[-1][1] += " " + chunk
+        else:
+            segs.append([lang, chunk.strip()])
+    # segmenti bez signala nasleđuju prethodni jezik, a prvi uzima dominantni jezik teksta
+    en_r_all, sr_r_all, _ = _seg_score(text)
+    default_lang = "en" if (en_r_all > sr_r_all and not re.search(r"[\u0400-\u04FF]", text)) else "sr"
+    merged: list[list] = []
+    last_known = default_lang
+    for lang, txt in segs:
+        if lang is None:
+            lang = last_known
+        else:
+            last_known = lang
+        if merged and lang == merged[-1][0]:
+            merged[-1][1] += " " + txt
+        else:
+            merged.append([lang, txt])
+    # kratke delove (<3 reči) pripoji prethodnom
+    out: list[list] = []
+    for lang, txt in merged:
+        words = re.findall(r"[A-Za-zČĆŠŽĐčćšžđ]+", txt, re.U)
+        if len(words) < 3 and out:
+            out[-1][1] += " " + txt
+            continue
+        out.append([lang, txt])
+    if len(out) < 2 or len({l for l, _ in out}) < 2:
+        return []
+    return [(l, t.strip()) for l, t in out]
+
+
+def _load():
+    t0 = time.time()
+    try:
+        if ENGINE == "chatterbox":
+            import glob
+
+            import torch
+            import torchaudio  # noqa: F401
+            from huggingface_hub import hf_hub_download
+            from safetensors.torch import load_file
+
+            from chatterbox.models.t3 import T3
+            from chatterbox.models.t3.modules.t3_config import T3Config
+            from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+
+            ck = os.environ.get("TTS_CKPT_DIR", "/opt/paxytts/ckpt")
+            snap = glob.glob(os.path.expanduser(
+                "~/.cache/huggingface/hub/models--ResembleAI--chatterbox/snapshots/*"))[0]
+            os.makedirs(ck, exist_ok=True)
+            for n in ("ve.pt", "s3gen.pt", "grapheme_mtl_merged_expanded_v1.json", "conds.pt"):
+                if not os.path.exists(os.path.join(ck, n)):
+                    os.symlink(os.path.join(snap, n), os.path.join(ck, n))
+            v2 = os.path.join(ck, "t3_mtl23ls_v2.safetensors")
+            if not os.path.exists(v2):
+                os.symlink(os.path.join(snap, "t3_mtl23ls_v3.safetensors"), v2)
+            dev = ("cuda" if torch.cuda.is_available() else "cpu") if DEVICE == "auto" else DEVICE
+            model = ChatterboxMultilingualTTS.from_local(ck, dev)
+
+            t3_sr = T3(T3Config.multilingual())
+            t3_sr.load_state_dict(load_file(hf_hub_download(
+                "nikolaknezevic/chatterbox-serbian-t3", "t3_sr.safetensors")), strict=False)
+            t3_sr.to(dev).eval()
+
+            t3_en = T3(T3Config.multilingual())
+            t3_en.load_state_dict(load_file(os.path.join(snap, "t3_mtl23ls_v3.safetensors")), strict=False)
+            t3_en.to(dev).eval()
+
+            model.t3 = t3_sr
+            _st["t3"] = {"sr": t3_sr, "en": t3_en}
+            _st["model"] = ("chatterbox", model, dev)
+            _st["langs"] = ["sr", "en"]
+        else:
+            import sys
+
+            sys.path.insert(0, os.environ.get("STYLETTS_DIR", "/opt/paxytts/styletts2"))
+            from serbian_tts import SerbianTTS  # noqa: E402
+
+            _st["model"] = ("styletts2", SerbianTTS(device=DEVICE), DEVICE)
+            _st["langs"] = ["sr"]
+        _st["load_s"] = round(time.time() - t0, 2)
+        _st["ready"] = True
+    except Exception as exc:  # noqa: BLE001
+        _st["error"] = f"{type(exc).__name__}: {exc}"
+
+
+@app.on_event("startup")
+def _startup():
+    threading.Thread(target=_load, daemon=True).start()
+
+
+class TTSReq(BaseModel):
+    text: str
+    fmt: str = "wav"
+    lang: str = "auto"
+
+
+def _synth(text: str, lang: str = "auto") -> tuple[np.ndarray, str]:
+    if not _st["ready"]:
+        raise HTTPException(503, f"model not ready ({_st['error'] or 'loading'})")
+    text = (text or "").strip()
+    if not text:
+        raise HTTPException(400, "empty text")
+    # Model je autoregresivan: ako tekst nije zatvoren rečenicom, ume da „izmисли" rep.
+    # Zato svaki zahtev dobija završnu tačku ako je nema.
+    if text[-1] not in ".!?…:;,":
+        text += "."
+    elif text[-1] in ":;,–-":
+        text = text[:-1].rstrip() + "."
+    kind, model, dev = _st["model"]
+    use = detect_lang(text) if lang in ("auto", "", None) else lang
+    segs = split_by_lang(text) if (MIXED and lang in ("auto", "", None)) else []
+    key = (use, text)
+    cached = _cache_get(key)
+    if cached is not None:
+        return np.frombuffer(cached, dtype="<i2").astype(np.float32) / 32768.0, use
+    if use not in _st["langs"]:
+        raise HTTPException(400, f"jezik '{use}' nije podržan na ovom motoru ({_st['langs']})")
+    global _waiting
+    wait_s = float(os.environ.get("TTS_LOCK_WAIT", "12"))
+    max_q = int(os.environ.get("TTS_MAX_QUEUE", "2"))     # više od ovoga = odbij odmah
+    if _waiting > max_q:
+        _stats["busy"] += 1
+        raise HTTPException(503, "server busy (red je pun, pokušaj ponovo)")
+    _waiting += 1
+    try:
+        acquired = _synth_lock.acquire(timeout=wait_s)
+        if not acquired:
+            _stats["busy"] += 1
+            raise HTTPException(503, "server busy (predugo čekanje)")
+        try:
+            return _synth_locked(text, use, kind, model, key)
+        finally:
+            _synth_lock.release()
+    finally:
+        _waiting -= 1
+
+
+def _synth_locked(text: str, use: str, kind, model, key) -> tuple[np.ndarray, str]:
+    if kind == "chatterbox":
+        if use == "sr":
+            text = prep_sr(text)
+        else:
+            text = prep_en(text)
+        with _lock:
+            model.t3 = _st["t3"][use]
+            prompt = REF if use == "sr" else (REF_EN or None)
+            wav = model.generate(text, language_id=("pl" if use == "sr" else "en"),
+                                 audio_prompt_path=prompt,
+                                 exaggeration=EXAG, cfg_weight=CFG)
+            a = wav.detach().cpu().numpy().astype(np.float32).reshape(-1)
+    else:
+        if use != "sr":
+            raise HTTPException(400, "StyleTTS2 motor podržava samo srpski")
+        text = prep_sr(text)
+        with _lock:
+            a = model.synthesize(text, voice=VOICE).detach().cpu().numpy().astype(np.float32).reshape(-1)
+    peak = float(np.max(np.abs(a))) or 1.0
+    if peak > 1.0:
+        a = a / peak
+    a = trim_silence(a)
+    _cache_put(key, (np.clip(a, -1, 1) * 32767).astype("<i2").tobytes())
+    return a, use
+
+
+def trim_silence(a: np.ndarray, head_ms: int = 50, tail_ms: int = 80, thr: float = 0.008) -> np.ndarray:
+    """Skida tišinu sa početka/kraja — bez toga pauza između rečenica deluje predugo."""
+    if a.size == 0:
+        return a
+    thr_abs = max(thr * float(np.max(np.abs(a)) or 1.0), 1e-4)
+    loud = np.where(np.abs(a) > thr_abs)[0]
+    if loud.size == 0:
+        return a
+    h = int(SR * head_ms / 1000)
+    t = int(SR * tail_ms / 1000)
+    start = max(0, int(loud[0]) - h)
+    end = min(len(a), int(loud[-1]) + t)
+    return a[start:end]
+
+
+def _wav_bytes(a: np.ndarray) -> bytes:
+    pcm = (np.clip(a, -1, 1) * 32767).astype("<i2").tobytes()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def _respond(text: str, fmt: str, lang: str, t0: float):
+    a, used = _synth(text, lang)
+    segs = split_by_lang(text) if (MIXED and lang in ("auto", "", None)) else []
+    # dominantni jezik (za X-Lang): najčešći među segmentima
+    if segs:
+        # dominantan = jezik sa najviše znakova (ne broj segmenata)
+        weight = {}
+        for l, t in segs:
+            weight[l] = weight.get(l, 0) + len(t)
+        dominant = max(weight, key=weight.get)
+    else:
+        dominant = used
+    hdr = {"X-Duration": f"{len(a)/SR:.2f}", "X-Synth": f"{time.time()-t0:.2f}",
+           "X-Sample-Rate": str(SR), "X-Lang": dominant,
+           "X-Segments": ",".join(l for l, _ in segs) if segs else used}
+    if fmt == "pcm16":
+        return Response(content=(np.clip(a, -1, 1) * 32767).astype("<i2").tobytes(),
+                        media_type="application/octet-stream", headers=hdr)
+    return Response(content=_wav_bytes(a), media_type="audio/wav", headers=hdr)
+
+
+@app.get("/health")
+def health():
+    return {"ok": bool(_st["ready"]) and not _st["error"], "engine": ENGINE, "voice": VOICE,
+            "langs": _st["langs"], "exag": EXAG, "cfg": CFG, "ref": REF, "device": DEVICE,
+            "ready": _st["ready"], "error": _st["error"], "load_s": _st["load_s"],
+            "cache": {"entries": len(_cache), "mb": round(_cache_bytes / 1048576, 1),
+                      "hits": _stats["hits"], "misses": _stats["misses"], "busy": _stats["busy"]},
+            "queue": _waiting}
+
+
+@app.get("/tts")
+def tts_get(text: str = Query(..., min_length=1), fmt: str = "wav", lang: str = "auto"):
+    return _respond(text, fmt, lang, time.time())
+
+
+@app.post("/tts")
+def tts_post(req: TTSReq):
+    return _respond(req.text, req.fmt, req.lang, time.time())
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="info", ws="none")
