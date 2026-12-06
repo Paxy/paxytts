@@ -383,7 +383,7 @@ public class Reader {
 
     private byte[] fetch(String sentence) {
         String url = TtsClient.buildUrl(base, sentence, voice, "pcm16");
-        int[] backoff = {0, 250, 600, 1200, 2000};
+        int[] backoff = {0, 200, 400, 700, 1100, 1600, 2200, 3000, 4000};
         for (int attempt = 0; attempt < backoff.length; attempt++) {
             if (attempt > 0) {
                 try {
@@ -497,7 +497,27 @@ public class Reader {
                 break;
             }
         }
-        return fetch(sentence);
+        if (!inflight.add(k)) {
+            // prefetch nit ga već radi — sačekaj je još malo
+            long dl2 = System.currentTimeMillis() + 15000;
+            while (System.currentTimeMillis() < dl2 && myGen == gen) {
+                byte[] b2 = cacheGet(k);
+                if (b2 != null) {
+                    return b2;
+                }
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        try {
+            return fetch(sentence);
+        } finally {
+            inflight.remove(k);
+        }
     }
 
     /** Sinteza jednog komada (koristi je prefetch nit). */

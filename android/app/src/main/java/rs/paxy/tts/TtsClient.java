@@ -159,7 +159,7 @@ public final class TtsClient {
         return merged;
     }
 
-    /** Kaže gateway-u da ne gasi paxypc (minutes=0 poništava). Ne blokira UI. */
+    /** Kaže gateway-u da ne gasi GPU računar (minutes=0 poništava). Ne blokira UI. */
     public static void hold(final String base, final int minutes) {
         new Thread(new Runnable() {
             @Override

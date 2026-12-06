@@ -2,8 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
-def appVersion = "1.25"
-def appVersionCode = 26
+def appVersion = "1.26"
+def appVersionCode = 27
 
 android {
     namespace 'rs.paxy.tts'
