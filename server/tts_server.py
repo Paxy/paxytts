@@ -270,6 +270,14 @@ def expand_acronyms(t: str) -> str:
         if len(tok) == 1:                       # "I", "A" ostaju
             return tok
         return _spell(tok)
+    def rep_case(m):
+        """VLAN-a -> VLANa (kad se čita kao reč), PDV-om -> pe de ve om (kad se speluje)."""
+        tok, suf = m.group(1), m.group(2)
+        if _read_as_word(tok):
+            return tok + suf
+        return _spell(tok) + " " + suf
+
+    t = re.sub(r"\b([A-ZČĆŠŽĐ]{2,6})-(\w{1,3})\b", rep_case, t)
     return re.sub(r"\b[A-ZČĆŠŽĐ]{2,6}\b", rep, t)
 
 
