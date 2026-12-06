@@ -160,29 +160,24 @@ the most common bug in hand-rolled number code.
 | `22°C` | `dvadeset dva stepeni Celzijusa` | |
 | `€` / `$` / `&` | `evra` / `dolara` / `i` | |
 
-### Abbreviations: only the unpronounceable ones are spelled
+### Abbreviations are spelled out, with a list of exceptions
 
-Serbian readers treat acronyms differently: `RAF` is said "raf", `LAN` "lan", `WAN` "van" — but `SSH`, `GPU`, `PDF`
-are spelled letter by letter. The server therefore **leaves acronyms untouched by default** and spells only the ones
-on an explicit list:
+Serbian readers mostly spell acronyms (`SSH` → "es es ha", `PDV` → "pe de ve"), but say a handful as words
+(`RAF` → "raf", `LAN` → "lan"). The server therefore **spells every 2–5 letter all-caps token by default** and keeps a
+list of those that are read as words:
 
 ```bash
-Environment=TTS_ACR_SPELL="SSH,GPU,CPU,USB,API,PDF,HTTPS,HTTP,TCP,IP,DNS,DHCP,VPN,SQL,JSON,XML,CSV,URL,UUID,HDMI,SSD,HDD"
-Environment=TTS_ACRONYMS=0        # disable the list entirely
+Environment=TTS_ACR_WORDS="RAF,ETF,MATF,FON,RATEL,LAN,WAN,VLAN,RAM,SIM,NIS,NATO,NASA"  # add your own
+Environment=TTS_ACR_SPELL="..."                 # force spelling for a specific token
+Environment=TTS_ACRONYMS=0                      # disable all of it
 ```
 
 | Input | Spoken as |
 |---|---|
-| `RAF`, `ETF`, `LAN`, `WAN`, `RATEL` | left as they are — the model says "raf", "lan", "van" |
-| `SSH` | `es es ha` |
-| `GPU`, `CPU` | `ge pe u`, `ce pe u` |
-| `HTTPS-a` | `ha te te pe es a` |
-
-Everything else in `prep_sr()` stays: Cyrillic → Latin, numbers, times, percentages, symbols.
-
-Why not a general rule? Tried: expanding *all* all-caps tokens (measured worse — the surrounding words degraded:
-`Kupovina` → "Upovinno" with comma separators), then a vowel-position heuristic (`RAF` came out spelled, which is
-wrong). A short explicit list is the only version that matched how these are actually said.
+| `SSH`, `GPU`, `MCP`, `API` | `es es ha`, `ge pe u`, `em ce pe`, `a pe i` |
+| `PDV-om` | `pe de ve om` |
+| `RAF`, `LAN`, `WAN`, `RATEL` | left alone — read as words ("raf", "lan", "van") |
+| `VLAN-a` | `VLANa` (case suffix glued to a word-pronounced acronym) |
 
 ### Punctuation and symbols
 

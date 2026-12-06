@@ -216,7 +216,9 @@ _LETTER_SR = {
 _ACR_WORDY = {"NASA", "UNESCO", "RADAR", "LASER", "COVID", "NATO", "KFOR", "UNICEF",
               "AIDS", "SIDA", "IKEA", "FIFA", "UEFA", "RAID", "SATA", "VLAN", "SAN", "NAS",
               "PAN", "MAN", "SIM", "PIN", "ROM", "RAM", "LAN", "WAN", "NAT", "VAN", "MAG",
-              "RATEL", "FON", "RATEL", "SOKOJ", "UNS", "DIF"}
+              "RATEL", "FON", "SOKOJ", "UNS", "DIF", "RAF", "ETF", "MATF", "FTN", "PMF", "PBF",
+              "NIS", "EPS", "SBB", "MTS", "VIP"}
+# sve ostale velike skraćenice 2–5 slova se speluju (SSH, GPU, MCP, SLA, KPI…)
 _VOWELS = "AEIOU"
 # Uvek spelovano (i kad bi po pravilu moglo da se čita kao reč): fakulteti, institucije…
 _ACR_SPELL = {t.strip().upper() for t in os.environ.get(
@@ -268,15 +270,16 @@ def expand_acronyms(t: str) -> str:
     """SSH -> es es ha; PDV -> pe de ve; NATO ostaje reč."""
     def rep(m):
         tok = m.group(0)
-        if len(tok) == 1 or tok not in _ACR_SPELL:   # RAF, LAN, WAN... ostaju netaknuti
+        if len(tok) == 1:
             return tok
-        return _spell(tok)
+        if tok in _ACR_WORDS_EXTRA or tok in _ACR_WORDY:
+            return tok                      # RAF, LAN, WAN, RATEL... ostaju reči
+        return _spell(tok)                  # ostale kratke skraćenice se speluju
     def rep_case(m):
-        """PDV-om -> pe de ve om (samo za spisak); RAF-u ostaje RAF u."""
         tok, suf = m.group(1), m.group(2)
-        if tok in _ACR_SPELL:
-            return _spell(tok) + " " + suf
-        return tok + " u" if suf in ("u", "a", "om", "em") else tok + "-" + suf
+        if tok in _ACR_WORDS_EXTRA or tok in _ACR_WORDY:
+            return tok + suf                # VLAN-a -> VLANa, RAF-u -> RAFu
+        return _spell(tok) + " " + suf       # PDV-om -> pe de ve om
 
     t = re.sub(r"\b([A-ZČĆŠŽĐ]{2,6})-(\w{1,3})\b", rep_case, t)
     return re.sub(r"\b[A-ZČĆŠŽĐ]{2,6}\b", rep, t)
