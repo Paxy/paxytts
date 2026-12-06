@@ -210,8 +210,39 @@ _LETTER_SR = {
     "s": "es", "t": "te", "u": "u", "v": "ve", "w": "duplo ve", "x": "iks", "y": "ipsilon",
     "z": "ze", "ž": "že", "š": "še",
 }
-_ACR_WORDY = {"NASA", "UNESCO", "RADAR", "LASER", "COVID", "SIM", "PIN", "ROM", "RAM",
-              "NATO", "KFOR", "UNICEF", "AIDS", "SIDA", "IKEA", "FIFA", "UEFA"}
+_ACR_WORDY = {"NASA", "UNESCO", "RADAR", "LASER", "COVID", "NATO", "KFOR", "UNICEF",
+              "AIDS", "SIDA", "IKEA", "FIFA", "UEFA", "RAID", "SATA", "VLAN", "SAN", "NAS",
+              "PAN", "MAN", "SIM", "PIN", "ROM", "RAM", "LAN", "WAN", "NAT", "VAN", "MAG",
+              "RATEL", "FON", "RATEL", "SOKOJ", "UNS", "DIF"}
+_VOWELS = "AEIOU"
+# Uvek spelovano (i kad bi po pravilu moglo da se čita kao reč): fakulteti, institucije…
+_ACR_SPELL = {t.strip().upper() for t in os.environ.get(
+    "TTS_ACR_SPELL",
+    "RAF,ETF,MATF,FTN,PMF,PBF,RTS,MUP,BIA,ICAO,IATA,VAT,SSH,GPU,CPU,USB,API,PDF,HTTPS,HTTP,TCP,IP,DNS,DHCP,VPN,SQL,JSON,XML,CSV,URL,URI,UUID,SLA").split(",") if t.strip()}
+# Uvek kao reč (dodatno na whitelist)
+_ACR_WORDS_EXTRA = {t.strip().upper() for t in os.environ.get("TTS_ACR_WORDS", "").split(",") if t.strip()}
+
+
+def _read_as_word(tok: str) -> bool:
+    """Da li se skraćenica izgovara kao reč (LAN, WAN, RAM) ili slovo po slovo (SSH, GPU, API)?
+
+    Pravilo: ako ima tačno jedan samoglasnik i on nije na ivici (LAN, WAN, RAM, SIM, PIN, VLAN),
+    izgovara se kao reč. GPU/CPU/USB/API imaju samoglasnik na ivici -> speluju se.
+    """
+    if tok in _ACR_WORDS_EXTRA:
+        return True
+    if tok in _ACR_SPELL:
+        return False
+    if tok in _ACR_WORDY:
+        return True
+    if len(tok) < 3 or len(tok) > 5:
+        return False
+    if not tok.isalpha():
+        return False
+    idx = [i for i, ch in enumerate(tok) if ch in _VOWELS]
+    if len(idx) != 1:
+        return False
+    return 0 < idx[0] < len(tok) - 1
 
 
 def _spell(tok: str) -> str:
@@ -234,7 +265,7 @@ def expand_acronyms(t: str) -> str:
     """SSH -> es es ha; PDV -> pe de ve; NATO ostaje reč."""
     def rep(m):
         tok = m.group(0)
-        if tok in _ACR_WORDY:
+        if _read_as_word(tok):
             return tok
         if len(tok) == 1:                       # "I", "A" ostaju
             return tok

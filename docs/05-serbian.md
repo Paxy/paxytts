@@ -172,6 +172,18 @@ names (`_LETTER_SR`), separated by spaces:
 | `API` | `a pe i` |
 | `RAF` | `er a ef` |
 | `NATO`, `NASA`, `RAM` | left alone — these are read as words (`_ACR_WORDY`) |
+| `LAN`, `WAN`, `VLAN`, `SIM`, `RATEL` | read as words — see the heuristic below |
+
+**Word or letters?** Two rules decide, because Serbian does both:
+
+1. explicit lists — `TTS_ACR_SPELL` (always spell: `RAF`, `ETF`, `MATF`, `GPU`, `CPU`, `SSH`, `API`, `PDF`, `HTTPS`…)
+   and `TTS_ACR_WORDS` (always read as a word);
+2. otherwise a phonetic heuristic — a 3–5 letter token with exactly one vowel that is *not* at the edge is read as a
+   word (`LAN`, `WAN`, `RAM`, `SIM`, `PIN`, `VLAN`), while one with a vowel at the edge is spelled (`GPU`, `CPU`,
+   `USB`, `API`, `RAF` is in the spell list because faculties are always spelled).
+
+Both lists are environment variables, so you tune them without touching code:
+`TTS_ACR_SPELL="RAF,ETF,PMF,WIFI" TTS_ACR_WORDS="FON,RATEL,NIS"`.
 
 Letters joined by **spaces** measured better than commas (commas changed the prosody of the whole sentence: measured
 `Kupovina` → "Upovinno" with commas, clean with spaces). `TTS_ACR_SEP=", "` switches if you prefer pauses, and
