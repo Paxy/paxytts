@@ -79,4 +79,18 @@ public class TtsClientTest {
         assertTrue(TtsClient.splitSentences("   ").isEmpty());
         assertTrue(TtsClient.splitSentences(null).isEmpty());
     }
+
+    @Test
+    public void yearDoesNotEndSentence() {
+        List<String> p = TtsClient.splitSentences(
+                "Sastanak je zakazan za 10. decembra 2025. godine u podne.");
+        assertEquals(1, p.size());
+    }
+
+    @Test
+    public void dateHelperKnowsMonths() {
+        String s = "10. decembra 2025. godine";
+        assertTrue(TtsClient.numberDotContinuesDate(s, 2));
+        assertTrue(TtsClient.numberDotContinuesDate(s, 18));
+    }
 }

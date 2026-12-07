@@ -85,7 +85,11 @@ public final class TtsClient {
                 boolean decimal = c == '.' && i > 0 && i + 1 < norm.length()
                         && Character.isDigit(norm.charAt(i - 1)) && Character.isDigit(next);
                 boolean endsText = (i + 1 >= norm.length());
-                if (!decimal && (endsText || Character.isWhitespace(next)) && cur.length() >= 12) {
+                // "2025. godine", "10. decembra": dot after a number, the sentence continues —
+                // splitting here sends "2025." and "godine" as two requests (two pauses)
+                boolean dateDot = c == '.' && i > 0 && Character.isDigit(norm.charAt(i - 1))
+                        && numberDotContinuesDate(norm, i);
+                if (!decimal && !dateDot && (endsText || Character.isWhitespace(next)) && cur.length() >= 12) {
                     out.add(cur.toString().trim());
                     cur.setLength(0);
                 }
@@ -158,6 +162,54 @@ public final class TtsClient {
         }
         return merged;
     }
+
+    /**
+     * True when the dot at {@code dotIndex} belongs to a date/year that continues ("2025. godine",
+     * "10. decembra", "2025. brings…") — then it is NOT the end of the sentence.
+     */
+    static boolean numberDotContinuesDate(String s, int dotIndex) {
+        int k = dotIndex + 1;
+        while (k < s.length() && Character.isWhitespace(s.charAt(k))) {
+            k++;
+        }
+        if (k >= s.length()) {
+            return false;
+        }
+        int e = k;
+        while (e < s.length() && Character.isLetter(s.charAt(e))) {
+            e++;
+        }
+        if (e == k) {
+            return false;                       // a word has to follow
+        }
+        String word = s.substring(k, e).toLowerCase();
+        if (DATE_WORDS.contains(word)) {
+            return true;
+        }
+        int b = dotIndex - 1;
+        int digits = 0;
+        while (b >= 0 && Character.isDigit(s.charAt(b))) {
+            digits++;
+            b--;
+        }
+        return digits >= 3 && Character.isLowerCase(s.charAt(k));   // "2025. brings…"
+    }
+
+    /** Words that make "N." a date/year instead of a new sentence. */
+    private static final java.util.Set<String> DATE_WORDS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "godine", "godini", "godinu", "godina", "g",
+            "januar", "januara", "januaru", "januarom",
+            "februar", "februara", "februaru", "februarom",
+            "mart", "marta", "martu", "martom",
+            "april", "aprila", "aprilu", "aprilom",
+            "maj", "maja", "maju", "majem",
+            "jun", "juna", "junu", "junom",
+            "jul", "jula", "julu", "julom",
+            "avgust", "avgusta", "avgustu", "avgustom",
+            "septembar", "septembra", "septembru", "septembrom",
+            "oktobar", "oktobra", "oktobru", "oktobrom",
+            "novembar", "novembra", "novembru", "novembrom",
+            "decembar", "decembra", "decembru", "decembrom"));
 
     /** Kaže gateway-u da ne gasi GPU računar (minutes=0 poništava). Ne blokira UI. */
     public static void hold(final String base, final int minutes) {
