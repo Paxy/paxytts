@@ -212,6 +212,24 @@ public class ReadActivity extends Activity implements Reader.Listener {
         root.addView(list, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // ---- kredit modelu: Chatterbox (Resemble AI), MIT ----
+        TextView credit = new TextView(this);
+        credit.setText("Glas: Chatterbox (Resemble AI) · github.com/resemble-ai/chatterbox");
+        credit.setTextSize(11);
+        credit.setTextColor(Color.parseColor("#888888"));
+        credit.setPadding(28, 2, 28, 6);
+        credit.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/resemble-ai/chatterbox")));
+                } catch (Exception ignored) {
+                }
+            }
+        });
+        root.addView(credit);
+
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {

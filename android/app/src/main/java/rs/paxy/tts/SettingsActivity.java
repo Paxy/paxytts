@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -43,10 +46,29 @@ public class SettingsActivity extends Activity {
         scroll.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("PaxyTTS — srpski glas (StyleTTS2, lokalno)");
+        title.setText("PaxyTTS — srpski glas (Chatterbox, lokalno)");
         title.setTextSize(20);
-        title.setPadding(0, 0, 0, 24);
+        title.setPadding(0, 0, 0, 12);
         root.addView(title);
+
+        // ---- kredit modelima (autorima) ----
+        TextView creditHead = new TextView(this);
+        creditHead.setText("Modeli koje koristimo — kredit autorima:");
+        creditHead.setTextSize(13);
+        creditHead.setTextColor(Color.DKGRAY);
+        root.addView(creditHead);
+
+        addCredit(root, "Chatterbox TTS (Resemble AI)", "https://github.com/resemble-ai/chatterbox");
+        addCredit(root, "Srpski T3: nikolaknezevic/chatterbox-serbian-t3",
+                "https://huggingface.co/nikolaknezevic/chatterbox-serbian-t3");
+        addCredit(root, "Rezerva na CPU: StyleTTS2 (yl4579)", "https://github.com/yl4579/StyleTTS2");
+
+        TextView version = new TextView(this);
+        version.setText("PaxyTTS " + BuildConfig.VERSION_NAME + " • MIT licenca");
+        version.setTextSize(12);
+        version.setTextColor(Color.GRAY);
+        version.setPadding(0, 4, 0, 24);
+        root.addView(version);
 
         TextView urlLabel = new TextView(this);
         urlLabel.setText("Adresa servera:");
@@ -162,6 +184,33 @@ public class SettingsActivity extends Activity {
         root.addView(status);
 
         setContentView(scroll);
+    }
+
+    /** Ime modela (podebljano) + klikabilan link ispod, u novom browseru. */
+    private void addCredit(LinearLayout root, String name, final String url) {
+        TextView nameView = new TextView(this);
+        nameView.setText(name);
+        nameView.setTextSize(14);
+        nameView.setTypeface(Typeface.DEFAULT_BOLD);
+        nameView.setPadding(0, 8, 0, 0);
+        root.addView(nameView);
+
+        TextView linkView = new TextView(this);
+        linkView.setText(url);
+        linkView.setTextSize(13);
+        linkView.setTextColor(Color.rgb(0x0B, 0x57, 0xD0));
+        linkView.setPaintFlags(linkView.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        linkView.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception e) {
+                    setStatus("Nema browsera za: " + url);
+                }
+            }
+        });
+        root.addView(linkView);
     }
 
     private void savePrefs() {
