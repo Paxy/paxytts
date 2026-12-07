@@ -74,9 +74,13 @@ CASES = [
     ("5-10 kg", "pet do deset kilograma"),
     # vreme/rezultat ne smeju da postanu redni brojevi
     ("Utakmica je počela u 13:45.", "Utakmica je počela u trinaest i četrdeset pet."),
+    # --- dvotačka, tačka-zarez i crta su pauza (zarez), ne kraj rečenice ---
+    ("Na stranici piše: pogledajte detalje.", "Na stranici piše, pogledajte detalje."),
+    ("Prva stvar; druga stvar.", "Prva stvar, druga stvar."),
+    ("Kraj — Novi početak.", "Kraj. Novi početak."),
     # --- stare invarijante ---
     ("Cena je 1.250,00 dinara (sa PDV-om) — povoljno!",
-     "Cena je hiljadu dvesta pedeset dinara sa pe de ve om. povoljno!"),
+     "Cena je hiljadu dvesta pedeset dinara sa pe de ve om, povoljno!"),
     ("U 13:45 je bilo 22 stepena.", "U trinaest i četrdeset pet je bilo dvadeset dva stepena."),
     ("Rezultat 3:2, 15% popusta.", "Rezultat tri prema dva, petnaest posto popusta."),
 ]

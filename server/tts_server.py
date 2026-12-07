@@ -615,17 +615,28 @@ def _norm_minus(t: str) -> str:
 
 
 def _clean_symbols(t: str) -> str:
-    """Znakovi koje model ne izgovara lepo: : ; navodnici, zagrade, crte, & € $ ° ..."""
-    t = re.sub(r"\s*[—–…]+\s*", ". ", t)
+    """Znakovi koje model ne izgovara lepo: : ; navodnici, zagrade, crte, & € $ ° ...
+
+    Dvotačka, tačka-zarez i crta su PAUZA, ne kraj rečenice — zato idu u zarez kad rečenica
+    nastavlja malim slovom („piše: read more…“ -> „piše, read more…“). Tačka se stavlja samo
+    kad posle njih ide veliko slovo ili je tu kraj teksta; inače bi TTS pravio spuštenu
+    intonaciju i pauzu nasred rečenice.
+    """
+    def pause(m):
+        after = t[m.end():].lstrip(" \t")
+        return ". " if (not after or after[:1].isupper()) else ", "
+
+    t = re.sub(r"\s*[—–…]+\s*", pause, t)
     t = re.sub(r"[„“”\"«»'’‘`]", "", t)
     t = re.sub(r"[()\[\]{}<>]", " ", t)
-    t = t.replace(":", ".").replace(";", ".")
+    t = re.sub(r"\s*[:;]+\s*", pause, t)
     t = t.replace("&", " i ").replace("€", " evra ").replace("$", " dolara ")
     t = t.replace("°C", " stepeni Celzijusa ").replace("°", " stepeni ")
     t = re.sub(r"[\\/|*#@^_~+=]", " ", t)
     t = re.sub(r"(?<=\w)-(?=\w)", " ", t)      # PDV-om -> PDV om
     t = re.sub(r"-{2,}", " ", t)
     t = re.sub(r"\s*\.\s*(?=[,.!?])", "", t)
+    t = re.sub(r"\s+([,.;!?])", r"\1", t)      # zagrade ostave razmak ispred zareza
     t = re.sub(r"\s+\.", ".", t)
     t = re.sub(r"\.(?=\S)", ". ", t)
     t = re.sub(r"\.{2,}", ".", t)

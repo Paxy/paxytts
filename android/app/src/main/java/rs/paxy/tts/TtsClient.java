@@ -89,7 +89,10 @@ public final class TtsClient {
                 // splitting here sends "2025." and "godine" as two requests (two pauses)
                 boolean dateDot = c == '.' && i > 0 && Character.isDigit(norm.charAt(i - 1))
                         && numberDotContinuesDate(norm, i);
-                if (!decimal && !dateDot && (endsText || Character.isWhitespace(next)) && cur.length() >= 12) {
+                // "npr.", "str.", "dr." — the dot belongs to the abbreviation, not to the sentence
+                boolean abbrevDot = c == '.' && dotEndsAbbreviation(norm, i);
+                if (!decimal && !dateDot && !abbrevDot
+                        && (endsText || Character.isWhitespace(next)) && cur.length() >= 12) {
                     out.add(cur.toString().trim());
                     cur.setLength(0);
                 }
