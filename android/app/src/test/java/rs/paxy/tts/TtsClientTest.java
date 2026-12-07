@@ -93,4 +93,18 @@ public class TtsClientTest {
         assertTrue(TtsClient.numberDotContinuesDate(s, 2));
         assertTrue(TtsClient.numberDotContinuesDate(s, 18));
     }
+
+    @Test
+    public void abbreviationDoesNotEndSentence() {
+        List<String> p = TtsClient.splitSentences(
+                "Na stranici piše npr. ovo je dovoljno dug primer za test.");
+        assertEquals(1, p.size());
+    }
+
+    @Test
+    public void pageReferenceDoesNotEndSentence() {
+        List<String> p = TtsClient.splitSentences(
+                "Vidi str. 5 u priručniku koji je zaista debeo.");
+        assertEquals(1, p.size());
+    }
 }
