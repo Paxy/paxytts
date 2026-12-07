@@ -196,6 +196,29 @@ Also handled: decimal **point** (`1.5` → `jedan zarez pet`) — English-style 
 Verified by ASR: Whisper renders **ordinals as digits** and cardinals as words, so `22. stavka je opciona` in the
 transcript proves the ordinal was spoken (the cardinal `dvadeset dva` comes back as `dvadisit dva`).
 
+The ordinal agrees with the noun that follows it — `1. stavka` → `prva stavka`, `1. poglavlje` → `prvo poglavlje`,
+`1. korak` → `prvi korak`, `3. stavke` → `treće stavke` (feminine plural ends like the neuter singular, so `-e` is
+narrowed by `-je`). A short exception list keeps masculine genitives masculine (`5. dana` → `petog dana`), and
+number-words are skipped so `22. Dvadeset druga stavka` agrees with `druga`, not with `Dvadeset`.
+
+### Everything else that makes the reading literate
+
+| Input | Spoken | Why it matters |
+|---|---|---|
+| `npr.` `tj.` `itd.` `i dr.` `i sl.` | `na primer`, `to jest`, `i tako dalje`, `i drugi`, `i slično` | otherwise the letters are read out |
+| `dr Petrović` `prof Jovanović` | `doktor`, `profesor` | title without a dot is the common Serbian form |
+| `str. 5` `br. 12` `ul. Knez Mihailova` | `strana pet`, `broj dvanaest`, `ulica …` | |
+| `5 GB` `1 km` `2,5 kg` `1,5 l` `500 MB` | `pet gigabajta`, `jedan kilometar`, `dva zarez pet kilograma`, `jedan zarez pet litara`, `petsto megabajta` | units must agree with the number: `1 kilometar` / `2 kilometra` / `5 kilometara` |
+| `€150` `150 €` | `sto pedeset evra` | symbol before the number otherwise lands in front of it |
+| `5-10` `2019-2021` | `pet do deset`, `dve hiljade devetnaest do dve hiljade dvadeset jedan` | a hyphen is not a pause |
+| `3x4` | `tri puta četiri` | |
+| `XXI vek` `II svetski rat` | `dvadeset prvi vek`, `drugi svetski rat` | with a guard so the conjunction `I` ("I onda…") is never read as one |
+| `u 13.45` | `u trinaest i četrdeset pet` | dot-time only when the context is a time, so `1.5` stays a decimal |
+| `-5°C` | `minus pet stepeni Celzijusa` | |
+
+Units are expanded **before** the acronym rule, otherwise `GB` becomes "ge be". The unit table keeps three forms per
+unit (1 / 2–4 / 5+), which is what makes `3 sata` and `5 sati` come out right instead of a single fixed word.
+
 ### Times, scores, percentages, money, units
 
 | Input | Output | Why |

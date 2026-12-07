@@ -192,7 +192,7 @@ def _norm_dot_decimals(t: str) -> str:
 
 
 # ---------------- redni brojevi i datumi ----------------
-# Tačka posle broja na početku (ili posle dvotačke) NIJE kraj rečenice: "1. Prva stavka" -> "prvi Prva stavka".
+# Tačka posle broja na početku (ili posle dvotačke) NIJE kraj rečenice: "1. Prva stavka" -> "prva Prva stavka".
 _ORD_UNIT = {1: "prvi", 2: "drugi", 3: "treći", 4: "četvrti", 5: "peti",
              6: "šesti", 7: "sedmi", 8: "osmi", 9: "deveti"}
 _ORD_TEEN = {10: "deseti", 11: "jedanaesti", 12: "dvanaesti", 13: "trinaesti", 14: "četrnaesti",
@@ -229,23 +229,57 @@ def ord2sr(n: int) -> str:
 
 
 def _ord_case(word: str, case: str) -> str:
-    """Menja samo poslednju reč složenog rednog broja: prvi -> prvog/prvoj/prvu, treći -> trećeg/…"""
+    """Menja samo poslednju reč složenog rednog broja (prvi -> prvog/prva/prvo/prvim, treći -> trećeg/…)."""
     soft = word.endswith("ći")
     stem = word[:-2] if soft else word[:-1]
-    if case == "gen":
+    if case == "gen":                       # prvog, trećeg
         return stem + ("ćeg" if soft else "og")
-    if case == "loc":
+    if case in ("genf", "n"):               # šeste (ž. genitiv) / prvo (srednji nominativ)
+        return stem + ("će" if soft else ("e" if case == "genf" else "o"))
+    if case == "loc":                       # prvom? -> prvoj (ž.), trećoj
         return stem + ("ćoj" if soft else "oj")
-    if case == "acc":
+    if case == "acc":                       # prvu, treću
         return stem + ("ću" if soft else "u")
-    if case == "genf":                      # ženski rod: "dve hiljade dvadeset šeste godine"
-        return stem + ("će" if soft else "e")
+    if case == "ins":                       # prvim, trećim
+        return stem + ("ćim" if soft else "im")
+    if case == "f":                         # prva, treća
+        return stem + ("ća" if soft else "a")
     return word
 
 
 def _ord_last(n: int, case: str) -> str:
     head, _, last = ord2sr(n).rpartition(" ")
     return (head + " " if head else "") + _ord_case(last, case)
+
+
+# reči uz koje redni broj ostaje muški (genitivi množine / imenice na -a muškog roda)
+_MASC_AFTER = {"dana", "meseca", "sata", "minuta", "puta", "čoveka", "evra", "dinara", "metara",
+               "kilometara", "kilograma", "grama", "litara", "stepena", "posto", "godine", "godina"}
+_NUM_WORDS = {"jedan", "jedna", "jedno", "dva", "dve", "tri", "četiri", "pet", "šest", "sedam",
+              "osam", "devet", "deset", "jedanaest", "dvanaest", "trinaest", "četrnaest",
+              "petnaest", "šesnaest", "sedamnaest", "osamnaest", "devetnaest",
+              "dvadeset", "trideset", "četrdeset", "pedeset", "šezdeset", "sedamdeset",
+              "osamdeset", "devedeset", "sto", "dvesta", "trista", "četiristo", "petsto",
+              "šeststo", "sedamsto", "osamsto", "devetsto", "hiljadu", "hiljade", "hiljada"}
+
+
+def _ord_for_next(n: int, word: str) -> str:
+    """Rod rednog broja po imenici koja sledi: 1. stavka -> prva, 1. poglavlje -> prvo, 1. korak -> prvi."""
+    w = re.sub(r"^[^0-9A-Za-zŠĐČĆŽšđčćž]+", "", word or "").strip(".,;:!?()[]\"„“'’")
+    if not w:
+        return ord2sr(n)
+    lw = w.lower()
+    if lw in _MASC_AFTER:
+        return ord2sr(n)
+    last = lw[-1]
+    if last == "a":
+        return _ord_last(n, "f")            # prva stavka (i srednji rod množine: prva poglavlja)
+    if last == "o":
+        return _ord_last(n, "n")            # prvo mesto
+    if last == "e":
+        # "-je" je srednji rod jednine (poglavlje, pitanje), ostalo "-e" je ženski rod množine (stavke)
+        return _ord_last(n, "n") if lw.endswith("je") else _ord_last(n, "genf")
+    return ord2sr(n)                        # prvi korak, prvi rezultati
 
 
 _MONTH_GEN = {"januar": "januara", "februar": "februara", "mart": "marta", "april": "aprila",
@@ -300,11 +334,11 @@ _NESTED_ORD = re.compile(r"(?<!\d)(\d{1,2}(?:\.\d{1,2})+)\.(?=\s|$)")
 
 
 def _ord_marks(t: str) -> str:
-    """„1. Prva stavka“ -> „prvi Prva stavka“. Broj sa tačkom je redni, ne kraj rečenice.
+    """„1. Prva stavka“ -> „prva Prva stavka“. Broj sa tačkom je redni, ne kraj rečenice.
 
     Redni je uvek na početku teksta/posle dvotačke ili tačke (numerisana lista). Usred rečenice
     je redni samo kad nastavlja malim slovom („poglavlje 3. govori…“); ako sledi veliko slovo,
-    tačka je stvarni kraj rečenice („Bilo ih je 5. Sutra idemo.“).
+    tačka je stvarni kraj rečenice („Bilo ih je 5. Sutra idemo.“). Rod se slaže sa imenicom koja sledi.
     """
     def nested(m):
         return " ".join(ord2sr(int(x)) for x in m.group(1).split(".")) + " "
@@ -313,13 +347,241 @@ def _ord_marks(t: str) -> str:
 
     def rep(m):
         pre = t[:m.start()].rstrip(" \t")
-        nxt = t[m.end():].lstrip(" \t\r\n")[:1]
+        rest = t[m.end():].lstrip(" \t\r\n")
+        nxt = rest[:1]
         at_start = (not pre) or pre[-1] in ".!?…:;," or pre.endswith("\n")
         if not at_start and not (nxt and nxt.islower()):
             return m.group(0)          # tačka je stvarni kraj rečenice
-        return ord2sr(int(m.group(1))) + " "
+        n = int(m.group(1))
+        for w in rest.split()[:2]:
+            if w.strip(".,;:!?()[]\"„“").lower() in _NUM_WORDS:
+                continue               # „22. Dvadeset druga stavka“ — preskoči broj-reč
+            return _ord_for_next(n, w) + " "
+        return ord2sr(n) + " "
 
     return _ORD_MARK.sub(rep, t)
+
+
+# ---------------- skraćenice, jedinice, rasponi, rimski brojevi ----------------
+# Sve što model izgovori „strano“ ako ostane kako jeste: npr. -> na primer, 5 GB -> pet gigabajta,
+# 5-10 -> pet do deset, XXI vek -> dvadeset prvi vek, u 13.45 -> u trinaest i četrdeset pet, -5 -> minus pet.
+_ABBREV = {
+    "npr": "na primer", "tj": "to jest", "t.j": "to jest", "itd": "i tako dalje",
+    "dr": "doktor", "prof": "profesor", "doc": "docent", "mr": "magistar",
+    "str": "strana", "br": "broj", "ul": "ulica", "god": "godine", "sv": "sveti",
+    "tzv": "takozvani", "o.g": "ove godine", "v.d": "vršilac dužnosti",
+    "sl": "slično", "upor": "uporedi", "st": "stav", "čl": "član", "tbl": "tabela",
+}
+_ABBREV_PAIRS = [(re.compile(rf"\bi\s+{k}\.\s*", re.I), v) for k, v in
+                 (("dr", "i drugi"), ("sl", "i slično"), ("ost", "i ostalo"))]
+
+_ABBREV_RE = re.compile(r"\b([A-Za-zŠĐČĆŽšđčćž]{1,4}(?:\.[a-z])?)\.(?=\s|$|[,;:!?)])")
+
+
+def _expand_abbrev(t: str) -> str:
+    """'npr.' -> 'na primer', 'str. 5' -> 'strana 5', 'i dr.' -> 'i drugi'."""
+    for rx, rep in _ABBREV_PAIRS:
+        t = rx.sub(rep + " ", t)
+
+    def rep(m):
+        tok = m.group(1)
+        exp = _ABBREV.get(tok.lower())
+        if not exp:
+            return m.group(0)
+        if tok[:1].isupper():
+            exp = exp[0].upper() + exp[1:]
+        return exp
+
+    t = _ABBREV_RE.sub(rep, t)
+    # "dr Petrović", "prof Jovanović" — bez tačke, ali ipak titule
+    t = re.sub(r"\bdr\b(?=\s+[A-ZŠĐČĆŽ])", "doktor", t)
+    t = re.sub(r"\bprof\b(?=\s+[A-ZŠĐČĆŽ])", "profesor", t)
+    t = re.sub(r"\bmr\b(?=\s+[A-ZŠĐČĆŽ])", "magistar", t)
+    return t
+
+
+# (jedan, 2–4, 5+), rod za broj 1 (jedan/jedna) i 2 (dva/dve)
+_UNITS = {
+    "km/h": (("kilometar na sat", "kilometra na sat", "kilometara na sat"), "m"),
+    "m/s": (("metar u sekundi", "metra u sekundi", "metara u sekundi"), "m"),
+    "km²": (("kvadratni kilometar", "kvadratna kilometra", "kvadratnih kilometara"), "m"),
+    "m²": (("kvadratni metar", "kvadratna metra", "kvadratnih metara"), "m"),
+    "cm³": (("kubni centimetar", "kubna centimetra", "kubnih centimetara"), "m"),
+    "kWh": (("kilovat čas", "kilovat časa", "kilovat časova"), "m"),
+    "mAh": (("miliamper čas", "miliamper časa", "miliamper časova"), "m"),
+    "GHz": (("gigaherc", "gigaherca", "gigaherca"), "m"),
+    "MHz": (("megaherc", "megaherca", "megaherca"), "m"),
+    "kHz": (("kiloherc", "kiloherca", "kiloherca"), "m"),
+    "GB": (("gigabajt", "gigabajta", "gigabajta"), "m"),
+    "MB": (("megabajt", "megabajta", "megabajta"), "m"),
+    "TB": (("terabajt", "terabajta", "terabajta"), "m"),
+    "kB": (("kilobajt", "kilobajta", "kilobajta"), "m"),
+    "KB": (("kilobajt", "kilobajta", "kilobajta"), "m"),
+    "km": (("kilometar", "kilometra", "kilometara"), "m"),
+    "cm": (("centimetar", "centimetra", "centimetara"), "m"),
+    "mm": (("milimetar", "milimetra", "milimetara"), "m"),
+    "kg": (("kilogram", "kilograma", "kilograma"), "m"),
+    "dl": (("decilitar", "decilitra", "decilitara"), "m"),
+    "ml": (("mililitar", "mililitra", "mililitara"), "m"),
+    "kW": (("kilovat", "kilovata", "kilovata"), "m"),
+    "MW": (("megavat", "megavata", "megavata"), "m"),
+    "ms": (("milisekunda", "milisekunde", "milisekundi"), "f"),
+    "min": (("minut", "minuta", "minuta"), "m"),
+    "din": (("dinar", "dinara", "dinara"), "m"),
+    "RSD": (("dinar", "dinara", "dinara"), "m"),
+    "EUR": (("evro", "evra", "evra"), "m"),
+    "eur": (("evro", "evra", "evra"), "m"),
+    "USD": (("dolar", "dolara", "dolara"), "m"),
+    "m": (("metar", "metra", "metara"), "m"),
+    "l": (("litar", "litra", "litara"), "m"),
+    "g": (("gram", "grama", "grama"), "m"),
+    "t": (("tona", "tone", "tona"), "f"),
+    "h": (("sat", "sata", "sati"), "m"),
+    "s": (("sekunda", "sekunde", "sekundi"), "f"),
+    "W": (("vat", "vata", "vata"), "m"),
+    "V": (("volt", "volta", "volti"), "m"),
+    "A": (("amper", "ampera", "ampera"), "m"),
+}
+_UNIT_ALT = "|".join(re.escape(k) for k in sorted(_UNITS, key=len, reverse=True))
+_UNIT_RE = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?)\s*(" + _UNIT_ALT + r")(?![\w/²³])")
+_CUR_RE = re.compile(r"([€$])\s*(\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?)")
+_THOU = re.compile(r"^(\d{1,3}(?:[.,]\d{3})+)(?:[.,]\d{1,2})?$")
+_DEC = re.compile(r"^(\d+)[.,](\d{1,2})$")
+
+
+def _num_words(tok: str):
+    """'1.250' -> ('1250', 1250, False); '1,5' -> ('jedan zarez pet', 1, True); None ako ne razume."""
+    t = tok.replace(" ", "")
+    m = _THOU.match(t)
+    if m:
+        n = int(re.sub(r"[.,]", "", m.group(1)))
+        return num2sr(n), n, False
+    m = _DEC.match(t)
+    if m:
+        whole = num2sr(int(m.group(1)))
+        frac = " ".join(_JED[int(d)] for d in m.group(2))
+        return f"{whole} zarez {frac}", int(m.group(1)), True
+    try:
+        n = int(t)
+    except ValueError:
+        return None
+    return num2sr(n), n, False
+
+
+def _num_gender(n: int, gender: str) -> str:
+    w = num2sr(n)
+    if gender == "f":
+        return "jedna" if w == "jedan" else ("dve" if w == "dva" else w)
+    if gender == "n":
+        return "jedno" if w == "jedan" else w
+    return w
+
+
+def _unit_form(n: int, key: str) -> str:
+    forms, gender = _UNITS[key]
+    mod = n % 100
+    if mod == 1:
+        return _num_gender(n, gender) + " " + forms[0]
+    if 2 <= mod <= 4:
+        return _num_gender(n, gender) + " " + forms[1]
+    return num2sr(n) + " " + forms[2]
+
+
+def _expand_units(t: str) -> str:
+    """'5 GB' -> 'pet gigabajta', '1 km' -> 'jedan kilometar', '1,5 l' -> 'jedan zarez pet litara'."""
+    def rep(m):
+        parsed = _num_words(m.group(1))
+        if not parsed:
+            return m.group(0)
+        words, n, is_dec = parsed
+        key = m.group(2)
+        forms, _gender = _UNITS[key]
+        if is_dec:
+            return words + " " + forms[2]
+        if key == "g" and 1900 <= n <= 2100:        # "2026 g." je godina, ne gram
+            return f"{num2sr(n)} godine"
+        return _unit_form(n, key)
+
+    def cur(m):
+        parsed = _num_words(m.group(2))
+        if not parsed:
+            return m.group(0)
+        words, n, is_dec = parsed
+        key = "EUR" if m.group(1) == "€" else "USD"
+        return words + " " + _UNITS[key][0][2] if is_dec else _unit_form(n, key)
+
+    return _UNIT_RE.sub(rep, _CUR_RE.sub(cur, t))
+
+
+_ROMAN_OK = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII",
+             "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX", "XXI"}
+_ROMAN_FOLLOW = {"vek", "veka", "veku", "vekom", "svetski", "svetskog", "svetskom", "rat", "rata",
+                 "ratu", "svet", "poglavlje", "deo", "deo"}
+_VEK_CASE = {"vek": "", "veka": "gen", "veku": "loc", "vekom": "ins"}
+_ROMAN_VAL = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
+_ROMAN_RE = re.compile(r"\b([IVXLC]{1,6})\.?(?=\s+[A-Za-zŠĐČĆŽšđčćž])")
+
+
+def _rom2int(s: str) -> int:
+    total = 0
+    prev = 0
+    for ch in reversed(s):
+        v = _ROMAN_VAL[ch]
+        total += -v if v < prev else v
+        prev = max(prev, v)
+    return total
+
+
+def _expand_roman(t: str) -> str:
+    """'XXI vek' -> 'dvadeset prvi vek', 'II svetski rat' -> 'drugi svetski rat'."""
+    def rep(m):
+        tok = m.group(1)
+        if tok not in _ROMAN_OK:
+            return m.group(0)
+        words = t[m.end():].split()
+        if not words:
+            return m.group(0)
+        nxt_raw = words[0].strip(".,;:!?")
+        nxt = nxt_raw.lower()
+        if not (nxt in _ROMAN_FOLLOW or (len(tok) >= 2 and nxt_raw[:1].isupper())):
+            return m.group(0)          # "I onda…" je rečca, ne rimski jedan
+        n = _rom2int(tok)
+        return _ord_last(n, _VEK_CASE.get(nxt, ""))
+
+    return _ROMAN_RE.sub(rep, t)
+
+
+_RANGE_RE = re.compile(r"(?<![\d.,\-–])(\d{1,4})\s*[-–]\s*(\d{1,4})(?![\d.,\-–])")
+_MUL_RE = re.compile(r"(?<![\w.,])(\d{1,3})\s*[x×*]\s*(\d{1,3})(?![\w])")
+
+
+def _norm_ranges(t: str) -> str:
+    """'5-10' -> 'pet do deset', '3x4' -> 'tri puta četiri'."""
+    t = _MUL_RE.sub(lambda m: f"{num2sr(int(m.group(1)))} puta {num2sr(int(m.group(2)))}", t)
+    return _RANGE_RE.sub(lambda m: f"{num2sr(int(m.group(1)))} do {num2sr(int(m.group(2)))}", t)
+
+
+_TIME_DOT = re.compile(r"(?<![\d.,])(\d{1,2})\.(\d{2})(?![\d.,])(\s*(?:h|sati|časa|časova)\b)?")
+
+
+def _norm_time_dot(t: str) -> str:
+    """'u 13.45' / '13.45 h' -> 'trinaest i četrdeset pet' (decimalni '1.5' ostaje decimala)."""
+    def rep(m):
+        h, mi = int(m.group(1)), int(m.group(2))
+        if not (0 <= h <= 23 and 0 <= mi <= 59):
+            return m.group(0)
+        pre = t[:m.start()].rstrip(" \t").lower()
+        looks_time = bool(m.group(3)) or pre.endswith((" u", " od", " do", " oko", " posle", " pre")) or pre == "u"
+        if not looks_time:
+            return m.group(0)
+        return f"{num2sr(h)} i {num2sr(mi)}"
+
+    return _TIME_DOT.sub(rep, t)
+
+
+def _norm_minus(t: str) -> str:
+    """'-5' -> 'minus pet' (temperature, negativni brojevi)."""
+    return re.sub(r"(?<![\w\d])[-−]\s*(\d)", r"minus \1", t)
 
 
 def _clean_symbols(t: str) -> str:
@@ -424,17 +686,23 @@ def expand_acronyms(t: str) -> str:
 
 def prep_sr(text: str) -> str:
     out = "".join(_CYR.get(ch, ch) for ch in text)
+    out = _expand_units(out)        # 5 GB -> pet gigabajta (PRE skraćenica — GB se ne speluje)
+    out = _expand_abbrev(out)       # npr. -> na primer, str. -> strana, i dr. -> i drugi
+    out = _expand_roman(out)        # XXI vek -> dvadeset prvi vek
     if ACRONYMS:
         out = expand_acronyms(out)
     out = _norm_dates(out)          # 15.03.2026. / 1. januara 2026. / 2026. godine
     out = _norm_numbers(out)        # 1.250 / 1,250 / 1,5
-    out = _ord_marks(out)           # 1. -> prvi (mora pre decimala i opšte konverzije brojeva)
+    out = _norm_ranges(out)         # 5-10 -> pet do deset, 3x4 -> tri puta četiri
+    out = _ord_marks(out)           # 1. -> prvi/prva (mora pre decimala i opšte konverzije brojeva)
+    out = _norm_time_dot(out)       # u 13.45 -> u trinaest i četrdeset pet
     out = _norm_dot_decimals(out)   # 1.5 -> jedan zarez pet
     out = re.sub(r"(\d{1,2}):(\d{2})",
                  lambda m: num2sr(int(m.group(1))) + " i " + num2sr(int(m.group(2))), out)
     out = re.sub(r"(\d+)\s*:\s*(\d+)",
                  lambda m: num2sr(int(m.group(1))) + " prema " + num2sr(int(m.group(2))), out)
     out = re.sub(r"(\d+)\s*%", lambda m: num2sr(int(m.group(1))) + " posto", out)
+    out = _norm_minus(out)          # -5 -> minus pet
     out = re.sub(r"\d+", lambda m: num2sr(int(m.group(0))), out)
     out = _clean_symbols(out)
     return out
