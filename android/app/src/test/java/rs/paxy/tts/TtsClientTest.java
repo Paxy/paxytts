@@ -64,13 +64,13 @@ public class TtsClientTest {
     @Test
     public void dugackoTekstSeDeliNaKomade() {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < 160; i++) {
             sb.append("reč").append(i).append(' ');
         }
         List<String> p = TtsClient.splitSentences(sb.toString());
         assertTrue("dug tekst mora biti podeljen", p.size() >= 2);
         for (String s : p) {
-            assertTrue("komad ne sme biti ogroman", s.length() <= 221);
+            assertTrue("komad ne sme biti ogroman", s.length() <= TtsClient.MAX_CHUNK + 1);
         }
     }
 

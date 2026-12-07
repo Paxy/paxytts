@@ -17,6 +17,12 @@ import java.util.List;
 public final class TtsClient {
 
     public static final int SAMPLE_RATE = 24000;
+    /**
+     * Longest chunk sent to the server in one request. Anything longer is cut and closed
+     * with a period (the model invents a tail on truncated text), so the limit is high on
+     * purpose: at 320 the artificial period only appears in extreme run-on sentences.
+     */
+    public static final int MAX_CHUNK = 320;
     public static final String DEFAULT_BASE = "http://192.168.1.10:8790";
 
     /** Podrazumevani API token (menja se u Podešavanjima). Gateway odbija zahteve bez njega. */
@@ -96,7 +102,7 @@ public final class TtsClient {
                     out.add(cur.toString().trim());
                     cur.setLength(0);
                 }
-            } else if (cur.length() >= 220) {
+            } else if (cur.length() >= MAX_CHUNK) {
                 // predugačko bez tačke: seci na zarezu (prirodna pauza) i ZATVORI rečenicu,
                 // jer model na odsečenom tekstu ume da izmisli rep
                 String buf = cur.toString();
@@ -137,7 +143,7 @@ public final class TtsClient {
                 String prev = joined.get(li);
                 // spajamo samo zaista kratke isečke ("Da.", "Naravno.", "OK.")
                 if (prev.length() < 25 && t0.length() < 25
-                        && prev.length() + t0.length() + 1 <= 220) {
+                        && prev.length() + t0.length() + 1 <= MAX_CHUNK) {
                     joined.set(li, prev + " " + t0);
                     continue;
                 }
@@ -156,7 +162,7 @@ public final class TtsClient {
             char lastChar = t.charAt(t.length() - 1);
             boolean realSentence = lastChar == '.' || lastChar == '!' || lastChar == '?';
             if (!realSentence && !merged.isEmpty() && t.length() < 15
-                    && merged.get(merged.size() - 1).length() + t.length() + 1 <= 220) {
+                    && merged.get(merged.size() - 1).length() + t.length() + 1 <= MAX_CHUNK) {
                 int last = merged.size() - 1;
                 merged.set(last, merged.get(last) + " " + t);
             } else {
