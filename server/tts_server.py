@@ -185,6 +185,143 @@ def _norm_numbers(t: str) -> str:
     return t
 
 
+def _norm_dot_decimals(t: str) -> str:
+    """Decimalni zapis sa tačkom: '1.5' -> 'jedan zarez pet' (hiljade su već sređene pre ovoga)."""
+    return re.sub(r"(?<=\d)\.(\d{1,2})(?!\d)",
+                  lambda m: " zarez " + " ".join(_JED[int(d)] for d in m.group(1)), t)
+
+
+# ---------------- redni brojevi i datumi ----------------
+# Tačka posle broja na početku (ili posle dvotačke) NIJE kraj rečenice: "1. Prva stavka" -> "prvi Prva stavka".
+_ORD_UNIT = {1: "prvi", 2: "drugi", 3: "treći", 4: "četvrti", 5: "peti",
+             6: "šesti", 7: "sedmi", 8: "osmi", 9: "deveti"}
+_ORD_TEEN = {10: "deseti", 11: "jedanaesti", 12: "dvanaesti", 13: "trinaesti", 14: "četrnaesti",
+             15: "petnaesti", 16: "šesnaesti", 17: "sedamnaesti", 18: "osamnaesti",
+             19: "devetnaesti"}
+_ORD_TEN = {2: "dvadeseti", 3: "trideseti", 4: "četrdeseti", 5: "pedeseti", 6: "šezdeseti",
+            7: "sedamdeseti", 8: "osamdeseti", 9: "devedeseti"}
+_ORD_HUND = {1: "stoti", 2: "dvestoti", 3: "tristoti", 4: "četiristoti", 5: "petstoti",
+             6: "šeststoti", 7: "sedamstoti", 8: "osamstoti", 9: "devetstoti"}
+
+
+def ord2sr(n: int) -> str:
+    """Redni broj, muški rod, nominativ: 1 -> prvi, 22 -> dvadeset drugi, 100 -> stoti."""
+    if n <= 0:
+        return "nulti"
+    if n < 10:
+        return _ORD_UNIT[n]
+    if n < 20:
+        return _ORD_TEEN[n]
+    if n < 100:
+        d, j = divmod(n, 10)
+        return _ORD_TEN[d] if j == 0 else num2sr(d * 10) + " " + _ORD_UNIT[j]
+    if n < 1000:
+        s, r = divmod(n, 100)
+        if r == 0:
+            return _ORD_HUND[s]
+        return _do999(s * 100) + " " + ord2sr(r)
+    if n < 1_000_000:
+        t, r = divmod(n, 1000)
+        if r == 0:
+            return {1: "hiljaditi", 2: "dvehiljaditi"}.get(t, num2sr(t) + " hiljaditi")
+        return num2sr(t * 1000) + " " + ord2sr(r)
+    return num2sr(n)
+
+
+def _ord_case(word: str, case: str) -> str:
+    """Menja samo poslednju reč složenog rednog broja: prvi -> prvog/prvoj/prvu, treći -> trećeg/…"""
+    soft = word.endswith("ći")
+    stem = word[:-2] if soft else word[:-1]
+    if case == "gen":
+        return stem + ("ćeg" if soft else "og")
+    if case == "loc":
+        return stem + ("ćoj" if soft else "oj")
+    if case == "acc":
+        return stem + ("ću" if soft else "u")
+    if case == "genf":                      # ženski rod: "dve hiljade dvadeset šeste godine"
+        return stem + ("će" if soft else "e")
+    return word
+
+
+def _ord_last(n: int, case: str) -> str:
+    head, _, last = ord2sr(n).rpartition(" ")
+    return (head + " " if head else "") + _ord_case(last, case)
+
+
+_MONTH_GEN = {"januar": "januara", "februar": "februara", "mart": "marta", "april": "aprila",
+              "maj": "maja", "jun": "juna", "jul": "jula", "avgust": "avgusta",
+              "septembar": "septembra", "oktobar": "oktobra", "novembar": "novembra",
+              "decembar": "decembra"}
+_MONTH_ALT = "|".join(sorted(_MONTH_GEN, key=len, reverse=True))
+
+
+def _norm_dates(t: str) -> str:
+    """15.03.2026. -> 'petnaestog trećeg dve hiljade dvadeset šeste'; 1. januara 2026. -> 'prvog januara …'."""
+    def numeric(m):
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if not (1 <= d <= 31 and 1 <= mo <= 12):
+            return m.group(0)
+        return f"{_ord_last(d, 'gen')} {_ord_last(mo, 'gen')} {_ord_last(y, 'genf')}"
+
+    t = re.sub(r"(?<!\d)(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})(?!\d)", numeric, t)
+
+    def named_year(m):
+        d, mon, y = int(m.group(1)), m.group(2).lower(), int(m.group(4))
+        if not 1 <= d <= 31:
+            return m.group(0)
+        return f"{_ord_last(d, 'gen')} {_MONTH_GEN[mon]} {_ord_last(y, 'genf')}"
+
+    t = re.sub(rf"(?<!\d)(\d{{1,2}})\s*\.\s*({_MONTH_ALT})(a|u|om)?\s*(\d{{4}})(?!\d)",
+               named_year, t, flags=re.I)
+
+    def named(m):
+        d, mon = int(m.group(1)), m.group(2).lower()
+        if not 1 <= d <= 31:
+            return m.group(0)
+        return f"{_ord_last(d, 'gen')} {_MONTH_GEN[mon]}"
+
+    t = re.sub(rf"(?<!\d)(\d{{1,2}})\s*\.\s*({_MONTH_ALT})(a|u|om)?\b", named, t, flags=re.I)
+
+    def year(m):
+        y, w = int(m.group(1)), m.group(2).lower()
+        if w == "godina":
+            return f"{num2sr(y)} godina"
+        case = "genf" if w == "godine" else ("loc" if w == "godini" else "acc")
+        return f"{_ord_last(y, case)} {w}"
+
+    t = re.sub(r"(?<!\d)(\d{4})\s*\.\s*(godin[eiua])\b", year, t, flags=re.I)
+    # redni broj + ". godine" (npr. "dve hiljade dvadeset šeste. godine") — tačka nije kraj rečenice
+    t = re.sub(r"(?<=[a-zšđčćž])\.\s*(godine|godini|godinu|godina)\b", r" \1", t)
+    return t
+
+
+_ORD_MARK = re.compile(r"(?<!\d)(\d{1,3})\.(?=\s|$)")
+_NESTED_ORD = re.compile(r"(?<!\d)(\d{1,2}(?:\.\d{1,2})+)\.(?=\s|$)")
+
+
+def _ord_marks(t: str) -> str:
+    """„1. Prva stavka“ -> „prvi Prva stavka“. Broj sa tačkom je redni, ne kraj rečenice.
+
+    Redni je uvek na početku teksta/posle dvotačke ili tačke (numerisana lista). Usred rečenice
+    je redni samo kad nastavlja malim slovom („poglavlje 3. govori…“); ako sledi veliko slovo,
+    tačka je stvarni kraj rečenice („Bilo ih je 5. Sutra idemo.“).
+    """
+    def nested(m):
+        return " ".join(ord2sr(int(x)) for x in m.group(1).split(".")) + " "
+
+    t = _NESTED_ORD.sub(nested, t)
+
+    def rep(m):
+        pre = t[:m.start()].rstrip(" \t")
+        nxt = t[m.end():].lstrip(" \t\r\n")[:1]
+        at_start = (not pre) or pre[-1] in ".!?…:;," or pre.endswith("\n")
+        if not at_start and not (nxt and nxt.islower()):
+            return m.group(0)          # tačka je stvarni kraj rečenice
+        return ord2sr(int(m.group(1))) + " "
+
+    return _ORD_MARK.sub(rep, t)
+
+
 def _clean_symbols(t: str) -> str:
     """Znakovi koje model ne izgovara lepo: : ; navodnici, zagrade, crte, & € $ ° ..."""
     t = re.sub(r"\s*[—–…]+\s*", ". ", t)
@@ -289,7 +426,10 @@ def prep_sr(text: str) -> str:
     out = "".join(_CYR.get(ch, ch) for ch in text)
     if ACRONYMS:
         out = expand_acronyms(out)
-    out = _norm_numbers(out)
+    out = _norm_dates(out)          # 15.03.2026. / 1. januara 2026. / 2026. godine
+    out = _norm_numbers(out)        # 1.250 / 1,250 / 1,5
+    out = _ord_marks(out)           # 1. -> prvi (mora pre decimala i opšte konverzije brojeva)
+    out = _norm_dot_decimals(out)   # 1.5 -> jedan zarez pet
     out = re.sub(r"(\d{1,2}):(\d{2})",
                  lambda m: num2sr(int(m.group(1))) + " i " + num2sr(int(m.group(2))), out)
     out = re.sub(r"(\d+)\s*:\s*(\d+)",

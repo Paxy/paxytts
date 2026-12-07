@@ -148,6 +148,54 @@ Cardinal numbers, with the traps Serbian has:
 Getting `dvesta` wrong ("dvasto") or `dve hiljade` ("dva hiljada") is immediately audible to a native speaker and is
 the most common bug in hand-rolled number code.
 
+### Ordinal numbers — a dot after a number is not the end of a sentence
+
+Scraped pages and shared text are full of numbered lists (`1. First item`). Read as cardinal, the marker becomes
+"jedan." plus a pause, and the list stops sounding like a list. `ord2sr()` gives the **masculine nominative**:
+
+| Input | Output |
+|---|---|
+| `1.` `2.` `3.` | `prvi` `drugi` `treći` |
+| `11.` `12.` `19.` | `jedanaesti` `dvanaesti` `devetnaesti` |
+| `22.` `31.` `99.` | `dvadeset drugi` `trideset prvi` `devedeset deveti` |
+| `100.` `215.` `999.` | `stoti` `dvesta petnaesti` `devetsto devedeset deveti` |
+| `1.1.` | `prvi prvi` (nested numbering, each component spoken) |
+
+Note `215.` → `dvesta petnaesti`, not `dva petnaesti`: the hundreds stem must come from the **cardinal** hundred
+(`_do999(s * 100)`), the same trap as `dvesta` above. Composite ordinals stay two words (`dvadeset drugi`) — the
+model reads them as one phrase, and one glued token (`dvadesetdrugi`) risks an unknown word.
+
+**When is `N.` an ordinal?** Not always — `Bilo ih je 5. Sutra idemo.` really is two sentences:
+
+- always ordinal at text start, after `. ! ? … : ; ,`, and after a newline (list position);
+- mid-sentence (`poglavlje 3. govori…`) only when the next word is lowercase;
+- otherwise the dot is a real sentence end and the number stays cardinal.
+
+The Android client does not need a change: a marker is 2–3 characters, below the client's 12-character minimum for a
+sentence, so `1.` always travels with the sentence it introduces.
+
+### Dates
+
+Serbian dates are read as ordinals with case agreement — day and month masculine genitive, **year feminine
+genitive** (`šeste`, not `šestog` — the classic bug):
+
+| Input | Output |
+|---|---|
+| `1. januara 2026. godine` | `prvog januara dve hiljade dvadeset šeste godine` |
+| `15.03.2026.` | `petnaestog trećeg dve hiljade dvadeset šeste` |
+| `u 2026. godini` | `u dve hiljade dvadeset šestoj godini` |
+| `2026. godinu` | `dve hiljade dvadeset šestu godinu` |
+| `pre 2026. godina` | `pre dve hiljade dvadeset šest godina` (plural, cardinal) |
+
+Day > 31 followed by a month name is left alone (it was not a date), and the dot before `godine/godini/godinu` is
+removed so the model does not pause mid-date.
+
+Also handled: decimal **point** (`1.5` → `jedan zarez pet`) — English-style decimals otherwise turn into
+"jedan. pet" with a pause. Order matters: dates first, then thousands, then ordinals, then plain numbers.
+
+Verified by ASR: Whisper renders **ordinals as digits** and cardinals as words, so `22. stavka je opciona` in the
+transcript proves the ordinal was spoken (the cardinal `dvadeset dva` comes back as `dvadisit dva`).
+
 ### Times, scores, percentages, money, units
 
 | Input | Output | Why |
