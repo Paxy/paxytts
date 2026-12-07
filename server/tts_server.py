@@ -286,7 +286,28 @@ _MONTH_GEN = {"januar": "januara", "februar": "februara", "mart": "marta", "apri
               "maj": "maja", "jun": "juna", "jul": "jula", "avgust": "avgusta",
               "septembar": "septembra", "oktobar": "oktobra", "novembar": "novembra",
               "decembar": "decembra"}
-_MONTH_ALT = "|".join(sorted(_MONTH_GEN, key=len, reverse=True))
+# Svi oblici koje tekst stvarno sadrži. "-bar" meseci u kosim padežima gube "a" (decembar -> decembra,
+# septembar -> septembra), pa se oblik ne može dobiti kao "osnova + nastavak".
+_MONTH_FORMS = {
+    "januar": ["januar", "januara", "januaru", "januarom"],
+    "februar": ["februar", "februara", "februaru", "februarom"],
+    "mart": ["mart", "marta", "martu", "martom"],
+    "april": ["april", "aprila", "aprilu", "aprilom"],
+    "maj": ["maj", "maja", "maju", "majem"],
+    "jun": ["jun", "juna", "junu", "junom"],
+    "jul": ["jul", "jula", "julu", "julom"],
+    "avgust": ["avgust", "avgusta", "avgustu", "avgustom"],
+    "septembar": ["septembar", "septembra", "septembru", "septembrom"],
+    "oktobar": ["oktobar", "oktobra", "oktobru", "oktobrom"],
+    "novembar": ["novembar", "novembra", "novembru", "novembrom"],
+    "decembar": ["decembar", "decembra", "decembru", "decembrom"],
+}
+_MONTH_FORM2KEY = {f: k for k, forms in _MONTH_FORMS.items() for f in forms}
+# skraćeni oblici iz teksta ("10. dec.", "3. nov")
+_MONTH_FORM2KEY.update({"jan": "januar", "feb": "februar", "mar": "mart", "apr": "april",
+                        "avg": "avgust", "sep": "septembar", "sept": "septembar",
+                        "okt": "oktobar", "nov": "novembar", "dec": "decembar"})
+_MONTH_ALT = "|".join(sorted(_MONTH_FORM2KEY, key=len, reverse=True))
 
 
 def _norm_dates(t: str) -> str:
@@ -300,21 +321,21 @@ def _norm_dates(t: str) -> str:
     t = re.sub(r"(?<!\d)(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})(?!\d)", numeric, t)
 
     def named_year(m):
-        d, mon, y = int(m.group(1)), m.group(2).lower(), int(m.group(4))
+        d, mon, y = int(m.group(1)), _MONTH_FORM2KEY[m.group(2).lower()], int(m.group(3))
         if not 1 <= d <= 31:
             return m.group(0)
         return f"{_ord_last(d, 'gen')} {_MONTH_GEN[mon]} {_ord_last(y, 'genf')}"
 
-    t = re.sub(rf"(?<!\d)(\d{{1,2}})\s*\.\s*({_MONTH_ALT})(a|u|om)?\s*(\d{{4}})(?!\d)",
+    t = re.sub(rf"(?<!\d)(\d{{1,2}})\s*\.\s*({_MONTH_ALT})(?!\w)\s*\.?\s*(\d{{4}})(?!\d)",
                named_year, t, flags=re.I)
 
     def named(m):
-        d, mon = int(m.group(1)), m.group(2).lower()
+        d, mon = int(m.group(1)), _MONTH_FORM2KEY[m.group(2).lower()]
         if not 1 <= d <= 31:
             return m.group(0)
         return f"{_ord_last(d, 'gen')} {_MONTH_GEN[mon]}"
 
-    t = re.sub(rf"(?<!\d)(\d{{1,2}})\s*\.\s*({_MONTH_ALT})(a|u|om)?\b", named, t, flags=re.I)
+    t = re.sub(rf"(?<!\d)(\d{{1,2}})\s*\.\s*({_MONTH_ALT})(?!\w)", named, t, flags=re.I)
 
     def year(m):
         y, w = int(m.group(1)), m.group(2).lower()
@@ -551,14 +572,23 @@ def _expand_roman(t: str) -> str:
     return _ROMAN_RE.sub(rep, t)
 
 
-_RANGE_RE = re.compile(r"(?<![\d.,\-–])(\d{1,4})\s*[-–]\s*(\d{1,4})(?![\d.,\-–])")
+_RANGE_RE = re.compile(r"(?<![\d.,\-–])(\d{1,4})\s*[-–]\s*(\d{1,4})(?![\d.,\-–])"
+                       r"\s*(" + _UNIT_ALT + r")?(?![\w/²³])")
 _MUL_RE = re.compile(r"(?<![\w.,])(\d{1,3})\s*[x×*]\s*(\d{1,3})(?![\w])")
 
 
 def _norm_ranges(t: str) -> str:
     """'5-10' -> 'pet do deset', '3x4' -> 'tri puta četiri'."""
     t = _MUL_RE.sub(lambda m: f"{num2sr(int(m.group(1)))} puta {num2sr(int(m.group(2)))}", t)
-    return _RANGE_RE.sub(lambda m: f"{num2sr(int(m.group(1)))} do {num2sr(int(m.group(2)))}", t)
+
+    def rep(m):
+        head = f"{num2sr(int(m.group(1)))} do {num2sr(int(m.group(2)))}"
+        unit = m.group(3)
+        if unit:                              # "5-10 kg" -> "pet do deset kilograma"
+            return head + " " + _UNITS[unit][0][2]
+        return head
+
+    return _RANGE_RE.sub(rep, t)
 
 
 _TIME_DOT = re.compile(r"(?<![\d.,])(\d{1,2})\.(\d{2})(?![\d.,])(\s*(?:h|sati|časa|časova)\b)?")
@@ -686,22 +716,23 @@ def expand_acronyms(t: str) -> str:
 
 def prep_sr(text: str) -> str:
     out = "".join(_CYR.get(ch, ch) for ch in text)
-    out = _expand_units(out)        # 5 GB -> pet gigabajta (PRE skraćenica — GB se ne speluje)
     out = _expand_abbrev(out)       # npr. -> na primer, str. -> strana, i dr. -> i drugi
+    out = _norm_time_dot(out)       # u 9.30 h -> u devet i trideset (PRE jedinica: "30 h" ne sme u sate)
+    out = _norm_ranges(out)         # 5-10 -> pet do deset, 3x4 -> tri puta četiri
+    out = _expand_units(out)        # 5 GB -> pet gigabajta (PRE skraćenica — GB se ne speluje)
     out = _expand_roman(out)        # XXI vek -> dvadeset prvi vek
     if ACRONYMS:
         out = expand_acronyms(out)
-    out = _norm_dates(out)          # 15.03.2026. / 1. januara 2026. / 2026. godine
+    out = _norm_dates(out)          # 10. decembra 2026. / 15.03.2026. / 2026. godine
     out = _norm_numbers(out)        # 1.250 / 1,250 / 1,5
-    out = _norm_ranges(out)         # 5-10 -> pet do deset, 3x4 -> tri puta četiri
-    out = _ord_marks(out)           # 1. -> prvi/prva (mora pre decimala i opšte konverzije brojeva)
-    out = _norm_time_dot(out)       # u 13.45 -> u trinaest i četrdeset pet
-    out = _norm_dot_decimals(out)   # 1.5 -> jedan zarez pet
+    # vreme i rezultat PRE rednih brojeva: "13:45." ne sme da postane "četrdeset peti"
     out = re.sub(r"(\d{1,2}):(\d{2})",
                  lambda m: num2sr(int(m.group(1))) + " i " + num2sr(int(m.group(2))), out)
     out = re.sub(r"(\d+)\s*:\s*(\d+)",
                  lambda m: num2sr(int(m.group(1))) + " prema " + num2sr(int(m.group(2))), out)
     out = re.sub(r"(\d+)\s*%", lambda m: num2sr(int(m.group(1))) + " posto", out)
+    out = _ord_marks(out)           # 1. -> prvi/prva (mora pre decimala i opšte konverzije brojeva)
+    out = _norm_dot_decimals(out)   # 1.5 -> jedan zarez pet
     out = _norm_minus(out)          # -5 -> minus pet
     out = re.sub(r"\d+", lambda m: num2sr(int(m.group(0))), out)
     out = _clean_symbols(out)

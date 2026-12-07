@@ -190,6 +190,19 @@ genitive** (`šeste`, not `šestog` — the classic bug):
 Day > 31 followed by a month name is left alone (it was not a date), and the dot before `godine/godini/godinu` is
 removed so the model does not pause mid-date.
 
+Every month is listed in all the forms a text actually contains — the months in `-bar` **lose the `a`** in oblique
+cases (`decembar` → `decembra`, `septembar` → `septembra`, `oktobar` → `oktobra`, `novembar` → `novembra`), so a
+rule "stem + ending" silently misses `10. decembra` and the text falls through to the ordinal rule ("deseta
+decembra"). Abbreviated months (`10. dec.`) are mapped to the same table.
+
+Order matters more than any single rule; two dependencies that are easy to get wrong:
+
+- **time and score before ordinals** — `u 13:45.` ends in a dot, and the ordinal rule would turn `45.` into
+  `četrdeset peti`;
+- **dot-time and ranges before units** — `u 9.30 h` must become a time, not "9 zarez 30 sati", and a range with a
+  unit (`5-10 kg` → `pet do deset kilograma`) is expanded in one rule because after the range there are no digits
+  left for the unit rule to find.
+
 Also handled: decimal **point** (`1.5` → `jedan zarez pet`) — English-style decimals otherwise turn into
 "jedan. pet" with a pause. Order matters: dates first, then thousands, then ordinals, then plain numbers.
 

@@ -63,6 +63,17 @@ CASES = [
     ("u 13.45 smo krenuli", "u trinaest i četrdeset pet smo krenuli"),
     ("-5°C napolju", "minus pet stepeni Celzijusa napolju"),
     ("Verzija 1.5 radi.", "Verzija jedan zarez pet radi."),
+    # --- meseci u kosim padežima ("-bar" gubi a: decembar -> decembra) ---
+    ("10. decembra", "desetog decembra"),
+    ("Sastanak je 10. decembra 2026. godine u 13:45.",
+     "Sastanak je desetog decembra dve hiljade dvadeset šeste godine u trinaest i četrdeset pet."),
+    ("3. novembra 2026.", "trećeg novembra dve hiljade dvadeset šeste."),
+    ("31. decembra 2026. godine", "trideset prvog decembra dve hiljade dvadeset šeste godine"),
+    ("10.decembra", "desetog decembra"),
+    ("5. oktobra u 9.30 h", "petog oktobra u devet i trideset"),
+    ("5-10 kg", "pet do deset kilograma"),
+    # vreme/rezultat ne smeju da postanu redni brojevi
+    ("Utakmica je počela u 13:45.", "Utakmica je počela u trinaest i četrdeset pet."),
     # --- stare invarijante ---
     ("Cena je 1.250,00 dinara (sa PDV-om) — povoljno!",
      "Cena je hiljadu dvesta pedeset dinara sa pe de ve om. povoljno!"),
