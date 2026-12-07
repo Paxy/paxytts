@@ -27,6 +27,10 @@ Configuration is environment only, so nothing private ends up in the repo:
     SLEEP_CMD            shell command that suspends it        (e.g. ssh tts@box 'systemctl suspend')
     INHIBIT_CMD          optional: block the box's own idle suspend while reading
     ALLOW_INHIBIT_CMD    optional: restore it afterwards
+    BUSY_CMD             optional: command on the host printing {"busy": bool, "reasons": [...]}
+                         (see tools/host_busy.py) — checked before every suspend
+    BUSY_CHECK           set to 0 to disable the busy check          (default 1)
+    BUSY_POLL            seconds to cache the busy answer            (default 25)
 
 Token is accepted as ``?token=``, ``X-Api-Token:`` or ``Authorization: Bearer``.
 """
@@ -56,10 +60,14 @@ WAKE_CMD = os.environ.get("WAKE_CMD", "")
 SLEEP_CMD = os.environ.get("SLEEP_CMD", "")
 INHIBIT_CMD = os.environ.get("INHIBIT_CMD", "")
 ALLOW_INHIBIT_CMD = os.environ.get("ALLOW_INHIBIT_CMD", "")
+BUSY_CMD = os.environ.get("BUSY_CMD", "")
+BUSY_CHECK = bool(BUSY_CMD) and os.environ.get("BUSY_CHECK", "1") != "0"
+BUSY_POLL = int(os.environ.get("BUSY_POLL", "25"))
 
 _lock = threading.Lock()
 _state = {"last_activity": 0.0, "waking": False, "last_engine": None,
-          "hold_until": 0.0, "suspend_allowed": None}
+          "hold_until": 0.0, "suspend_allowed": None, "busy": None, "busy_checked": 0.0,
+          "busy_log": None, "busy_log_t": 0.0}
 
 
 def _load_token() -> str:
@@ -156,24 +164,74 @@ def pick_upstream() -> int | None:
     return None
 
 
+_busy_cache: dict = {"t": 0.0, "v": None}
+
+
+def host_busy(force: bool = False) -> dict:
+    """Ask the host whether anything else is using it (render, download, guest, a human).
+
+    ``busy=True``  -> do not suspend it, and do not hand idle control back to its own timer
+    ``busy=False`` -> free
+    ``busy=None``  -> the probe failed; never suspend blind
+    """
+    if not BUSY_CHECK:
+        return {"busy": False, "reasons": []}
+    now = time.time()
+    if not force and _busy_cache["v"] is not None and (now - _busy_cache["t"]) < BUSY_POLL:
+        return _busy_cache["v"]
+    try:
+        r = subprocess.run(BUSY_CMD, shell=True, capture_output=True, text=True,
+                           timeout=BUSY_POLL + 20)
+        lines = (r.stdout or "").strip().splitlines()
+        if r.returncode != 0 or not lines:
+            raise RuntimeError(f"exit {r.returncode}: {(r.stderr or '').strip()[:120]}")
+        v = json.loads(lines[-1])
+        v.setdefault("reasons", [])
+    except Exception as exc:  # noqa: BLE001
+        v = {"busy": None, "reasons": [f"busy check failed ({type(exc).__name__})"]}
+    _busy_cache.update(t=now, v=v)
+    return v
+
+
 def idle_watchdog() -> None:
     while True:
         time.sleep(15)
         hold = _state["hold_until"] - time.time()
         last = _state["last_activity"]
-        need = hold > 0 or (bool(last) and (time.time() - last) < IDLE_TTL)
+        awake = port_open(GPU_PORT, 1.0) or port_open(CPU_PORT, 1.0)
+        reader_active = bool(last) and (time.time() - last) < IDLE_TTL
+        b = host_busy() if (awake and hold <= 0) else {"busy": False, "reasons": []}
+        busy = " ".join(b.get("reasons") or []) if b.get("busy") else ""
+        _state["busy"] = busy or None
+        _state["busy_checked"] = _busy_cache["t"]
+        need = hold > 0 or reader_active or bool(busy)
         cur = _state["suspend_allowed"]
-        if cur is None or need != (not cur):
-            if port_open(GPU_PORT, 1.0) or port_open(CPU_PORT, 1.0):
-                set_idle_suspend(not need)
-        if hold > 0:
-            continue                                    # reader asked us to stay up
+        if (cur is None or need != (not cur)) and awake:
+            set_idle_suspend(not need)          # reading OR working: no self-suspend
+        if busy:
+            msg = f"host busy: {busy}"
+            if msg != _state["busy_log"] or (time.time() - _state["busy_log_t"]) > 300:
+                print(msg + " -> not suspending", flush=True)
+                _state["busy_log"], _state["busy_log_t"] = msg, time.time()
+        elif _state["busy_log"]:
+            print("host no longer busy", flush=True)
+            _state["busy_log"] = None
+        if hold > 0 or busy:
+            continue
         if last and (time.time() - last) > IDLE_TTL:
-            if port_open(GPU_PORT) or port_open(CPU_PORT):
-                if _state["suspend_allowed"] is not True:
-                    set_idle_suspend(True)              # hand idle control back...
-                print(f"idle {IDLE_TTL}s -> shutting the host down", flush=True)
-                _run(SLEEP_CMD)                         # ...then suspend it
+            if not awake:
+                _state["last_activity"] = 0.0
+                continue
+            b2 = host_busy(force=True)          # last look, right before suspending
+            if b2.get("busy") is not False:
+                why = "; ".join(b2.get("reasons") or []) or "busy check failed"
+                print(f"before suspend: {why} -> not suspending, retry in 2 min", flush=True)
+                _state["last_activity"] = time.time() - IDLE_TTL + 120
+                continue
+            if _state["suspend_allowed"] is not True:
+                set_idle_suspend(True)          # hand idle control back...
+            print(f"idle {IDLE_TTL}s -> shutting the host down", flush=True)
+            _run(SLEEP_CMD)                     # ...then suspend it
             _state["last_activity"] = 0.0
 
 
@@ -298,6 +356,9 @@ class Handler(BaseHTTPRequestHandler):
                 "idle_ttl_s": IDLE_TTL,
                 "hold_remaining_s": int(max(0, _state["hold_until"] - time.time())),
                 "waking": _state["waking"],
+                "busy": _state["busy"],
+                "busy_checked_s_ago": (int(time.time() - _state["busy_checked"])
+                                       if _state["busy_checked"] else None),
                 "auth_required": bool(TOKEN),
             })
             return

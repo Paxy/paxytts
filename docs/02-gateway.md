@@ -58,6 +58,37 @@ ALLOW_INHIBIT_CMD=/usr/bin/ssh tts@192.168.1.50 "XDG_RUNTIME_DIR=/run/user/1000 
 
 On a headless server `systemd-inhibit` or `loginctl` equivalents work just as well.
 
+**Never suspend a machine that is busy with something else.** The idle timer only knows about TTS traffic; a desktop
+that is rendering, downloading, training or has a guest logged in must not be put to sleep. `BUSY_CMD` points at a
+probe that runs *on the box* and prints one JSON line (see `tools/host_busy.py`):
+
+```bash
+BUSY_CMD=/usr/bin/ssh -o BatchMode=yes -o ControlMaster=auto -o ControlPath=/run/tts-busy.sock \
+         -o ControlPersist=600 tts@192.168.1.50 /usr/local/bin/host_busy.py
+```
+
+What the probe looks at (thresholds are env vars, defaults in parentheses):
+
+| Signal | Why it means "busy" |
+|---|---|
+| GPU utilisation ≥ 30 %, or a **foreign** GPU process ≥ 300 MB (`BUSY_GPU_UTIL`, `BUSY_GPU_MEM_MB`) | a render/training run; our own engine PIDs are excluded |
+| any process ≥ 60 % of one core (`BUSY_CPU_PCT`) or load ≥ 3 (`BUSY_LOAD`) | compiling, encoding, inference |
+| network ≥ 5 MB/s (`BUSY_NET_KBS`) | a download in progress |
+| an SSH session from an address that is not ours (`BUSY_SSH_ALLOW`) | somebody is working on the box |
+| an audio sink in `RUNNING` state | music/video is playing |
+| keyboard/mouse idle < 10 min (`BUSY_IDLE_S`, compositor idle monitor) | a human is sitting at it |
+
+Behaviour:
+
+- while busy the gateway keeps `INHIBIT_CMD` applied (the box does not suspend itself) and skips the shutdown;
+- right before shutting down it **re-probes without cache** — a cached "idle" never causes a suspension;
+- if the probe **fails** the answer is *unknown*, and unknown never suspends — it retries in 2 minutes;
+- the verdict and its age are visible in `/health` (`busy`, `busy_checked_s_ago`);
+- `BUSY_CHECK=0` disables the probe (old behaviour).
+
+`ControlMaster`/`ControlPersist` matter: the probe runs every 25 s, and one shared SSH channel keeps the box's
+`auth.log` and logind session table from gaining a login every 25 seconds.
+
 ## 2.3 Environment
 
 | Variable | Default | Meaning |
@@ -70,6 +101,8 @@ On a headless server `systemd-inhibit` or `loginctl` equivalents work just as we
 | `TOKEN_FILE` / `TTS_TOKEN` | `/etc/paxytts/token` | shared secret; empty file = auth disabled |
 | `WAKE_CMD` / `SLEEP_CMD` | empty | shell commands (see above) |
 | `INHIBIT_CMD` / `ALLOW_INHIBIT_CMD` | empty | optional idle-suspend control |
+| `BUSY_CMD` | empty | command on the box printing `{"busy": bool, "reasons": [...]}`; empty = no busy check |
+| `BUSY_CHECK` / `BUSY_POLL` | `1` / `25` | disable the probe / seconds to cache its verdict |
 
 ## 2.4 Run
 
