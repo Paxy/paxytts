@@ -107,9 +107,19 @@ downloads the APK and hands it to the installer — two taps, and the server URL
 setting are kept. Android asks once for the "install unknown apps" permission for PaxyTTS.
 
 Release APKs are signed with the project key (`CN=PaxyTTS`), read from `PAXYTTS_KEYSTORE*`
-environment variables at build time, so every release can be installed over the previous one.
-The 1.33 release was debug-signed with a throwaway CI key, so installing any newer build over it
-requires one uninstall first.
+environment variables at build time, so every release can be installed over the previous one:
+
+```bash
+export PAXYTTS_KEYSTORE=/path/to/paxytts-release.jks PAXYTTS_KEYSTORE_PASSWORD=… \
+       PAXYTTS_KEY_ALIAS=paxytts PAXYTTS_KEY_PASSWORD=…
+cd android && gradle testDebugUnitTest assembleRelease
+# -> app/build/outputs/apk/release/paxytts-<version>.apk
+```
+
+The tag-triggered workflow is disabled on purpose: GitHub's hosted runners sign with a throwaway
+debug key that changes on every run, so no release built there can install over the previous one.
+The 1.33 release came from that workflow, so installing 1.34 or newer over it requires one
+uninstall first; after that, updates are in-place.
 
 ## Quick start
 
