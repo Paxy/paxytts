@@ -2,14 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
-def appVersion = "1.36"
-def appVersionCode = 37
-
-// Release signing comes from the environment so no key material lives in the repo.
-// Set PAXYTTS_KEYSTORE / PAXYTTS_KEYSTORE_PASSWORD / PAXYTTS_KEY_ALIAS / PAXYTTS_KEY_PASSWORD;
-// without them the release build stays unsigned and `assembleRelease` still succeeds.
-def ksPath = System.getenv("PAXYTTS_KEYSTORE")
-def hasSigning = ksPath && new File(ksPath).exists()
+def appVersion = "1.33"
+def appVersionCode = 34
 
 android {
     namespace 'rs.paxy.tts'
@@ -23,21 +17,9 @@ android {
         versionName appVersion
     }
 
-    signingConfigs {
-        if (hasSigning) {
-            release {
-                storeFile new File(ksPath)
-                storePassword System.getenv("PAXYTTS_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("PAXYTTS_KEY_ALIAS") ?: "paxytts"
-                keyPassword System.getenv("PAXYTTS_KEY_PASSWORD")
-            }
-        }
-    }
-
     buildTypes {
         release {
             minifyEnabled false
-            if (hasSigning) signingConfig signingConfigs.release
         }
     }
 

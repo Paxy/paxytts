@@ -11,19 +11,10 @@ import java.io.IOException;
 /** Pušta PCM16 mono 24 kHz (ono što server vraća uz fmt=pcm16). */
 public class PcmPlayer {
 
-    /** Tells the UI why nothing was heard, instead of failing silently into logcat. */
-    public interface Listener {
-        void onError(String message);
-    }
-
     private AudioTrack track;
     private volatile boolean cancelled;
 
     public void play(final String url) {
-        play(url, null);
-    }
-
-    public void play(final String url, final Listener listener) {
         cancelled = false;
         new Thread(new Runnable() {
             @Override
@@ -43,7 +34,6 @@ public class PcmPlayer {
                     });
                     byte[] pcm = bo.toByteArray();
                     if (pcm.length == 0) {
-                        report(listener, "The server returned no audio (0 bytes).");
                         return;
                     }
                     int minBuf = AudioTrack.getMinBufferSize(TtsClient.SAMPLE_RATE,
@@ -78,16 +68,9 @@ public class PcmPlayer {
                     stop();
                 } catch (IOException e) {
                     android.util.Log.e("PaxyTts", "player: " + e.getMessage());
-                    report(listener, "Playback failed: " + e.getMessage());
                 }
             }
         }, "pcm-player").start();
-    }
-
-    private static void report(Listener listener, String message) {
-        if (listener != null) {
-            listener.onError(message);
-        }
     }
 
     public void stop() {

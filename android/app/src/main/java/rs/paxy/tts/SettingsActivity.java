@@ -1,8 +1,6 @@
 package rs.paxy.tts;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -20,7 +18,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
 /** Podešavanja: URL servera, glas, test sinteze i prečica ka sistemskom izboru TTS engine-a. */
 public class SettingsActivity extends Activity {
@@ -34,12 +31,6 @@ public class SettingsActivity extends Activity {
     private EditText tokenField;
     private Spinner voiceSpinner;
     private TextView status;
-    private TextView updateStatus;
-    private Button updateButton;
-    private String updateTag;
-    private String updateApkUrl;
-    private String updateHtmlUrl;
-
     private final PcmPlayer player = new PcmPlayer();
 
     @Override
@@ -78,20 +69,6 @@ public class SettingsActivity extends Activity {
         version.setTextColor(Color.GRAY);
         version.setPadding(0, 4, 0, 24);
         root.addView(version);
-
-        updateButton = new Button(this);
-        updateButton.setText("Check for updates");
-        updateButton.setOnClickListener(v -> {
-            if (updateApkUrl != null) showUpdateDialog();
-            else checkForUpdates(true);
-        });
-        root.addView(updateButton);
-
-        updateStatus = new TextView(this);
-        updateStatus.setTextSize(12);
-        updateStatus.setTextColor(Color.GRAY);
-        updateStatus.setPadding(0, 0, 0, 24);
-        root.addView(updateStatus);
 
         TextView urlLabel = new TextView(this);
         urlLabel.setText("Adresa servera:");
@@ -207,83 +184,6 @@ public class SettingsActivity extends Activity {
         root.addView(status);
 
         setContentView(scroll);
-
-        checkForUpdates(false);
-    }
-
-    // ------------------------------------------------------------- updates
-
-    private SharedPreferences prefs() {
-        return getSharedPreferences(PaxyTtsService.PREFS, MODE_PRIVATE);
-    }
-
-    private void checkForUpdates(boolean interactive) {
-        final String current = BuildConfig.VERSION_NAME;
-        if (interactive && updateStatus != null) updateStatus.setText("Checking GitHub for a newer release…");
-        UpdateChecker.check(current, (release, error) -> runOnUiThread(() -> {
-            if (error != null) {
-                if (updateStatus != null) updateStatus.setText("Update check failed: " + error);
-                if (interactive) toast("Update check failed: " + error);
-                return;
-            }
-            if (release == null || release.apkUrl == null) {
-                if (updateStatus != null) updateStatus.setText("The latest release carries no APK.");
-                return;
-            }
-            updateTag = release.tag;
-            updateApkUrl = release.apkUrl;
-            updateHtmlUrl = release.htmlUrl;
-            if (UpdateChecker.isNewer(release.tag, current)) {
-                if (updateButton != null) updateButton.setText("Update to " + release.tag);
-                if (updateStatus != null) updateStatus.setText("New version available: " + release.tag
-                        + " (installed: " + current + ")");
-                String dismissed = prefs().getString("dismissedUpdate", "");
-                if (interactive || !release.tag.equals(dismissed)) showUpdateDialog();
-            } else {
-                updateApkUrl = null;
-                if (updateButton != null) updateButton.setText("Check for updates");
-                if (updateStatus != null) updateStatus.setText("Up to date (" + current + ")");
-                if (interactive) toast("You are on the latest version (" + current + ")");
-            }
-        }));
-    }
-
-    private void showUpdateDialog() {
-        if (updateApkUrl == null) return;
-        new AlertDialog.Builder(this)
-                .setTitle("Update available")
-                .setMessage("Version " + updateTag + " is published on GitHub; this phone has "
-                        + BuildConfig.VERSION_NAME + ".\n\nDownload opens the APK in your browser; install it"
-                        + " over this app — the server URL, token and voice setting are kept.")
-                .setPositiveButton("Download", (d, w) -> openUpdateDownload())
-                .setNeutralButton("Release page", (d, w) -> {
-                    if (updateHtmlUrl != null) {
-                        try {
-                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(updateHtmlUrl)));
-                        } catch (Exception e) {
-                            toast("No browser for " + updateHtmlUrl);
-                        }
-                    }
-                })
-                .setNegativeButton("Later", (d, w) -> prefs().edit()
-                        .putString("dismissedUpdate", updateTag).apply())
-                .show();
-    }
-
-    private void toast(String text) {
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
-    }
-
-    /** Opens the release APK in the browser: the user taps once more to install it. */
-    private void openUpdateDownload() {
-        if (updateApkUrl == null) return;
-        if (updateStatus != null) updateStatus.setText("Opening the download in your browser…");
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(updateApkUrl)));
-        } catch (Exception e) {
-            toast("No browser for " + updateApkUrl);
-            setStatus("Cannot open " + updateApkUrl + ": " + e);
-        }
     }
 
     /** Ime modela (podebljano) + klikabilan link ispod, u novom browseru. */
@@ -350,7 +250,7 @@ public class SettingsActivity extends Activity {
                 });
                 String url = TtsClient.buildUrl(base,
                         "Zdravo. Ovo je test PaxyTTS glasa na srpskom jeziku.", voice, "pcm16");
-                player.play(url, message -> runOnUiThread(() -> setStatus(message)));
+                player.play(url);
             }
         }, "tts-test").start();
     }
