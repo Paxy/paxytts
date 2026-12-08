@@ -109,6 +109,32 @@ public class TtsClientTest {
     }
 
     @Test
+    public void tackaPredMalimSlovomNePrekidaRecenicu() {
+        // posle tačke malo slovo => rečenica teče dalje, jedan zahtev (bez lažne pauze)
+        List<String> p = TtsClient.splitSentences(
+                "Prva rečenica je gotova. druga nastavlja istu misao u istom pasusu.");
+        assertEquals(1, p.size());
+        assertEquals(
+                "Prva rečenica je gotova. druga nastavlja istu misao u istom pasusu.", p.get(0));
+    }
+
+    @Test
+    public void tackaPredVelikimSlovomOstajeKrajRecenice() {
+        List<String> p = TtsClient.splitSentences(
+                "Prva rečenica je gotova. Druga počinje velikim slovom i teče dalje.");
+        assertEquals(2, p.size());
+        assertTrue(p.get(0).endsWith("."));
+    }
+
+    @Test
+    public void continesLowerHelper() {
+        String s = "Prva rečenica. druga";
+        assertTrue(TtsClient.sentenceContinuesLower(s, 13));
+        String t = "Prva rečenica. Druga";
+        assertTrue(!TtsClient.sentenceContinuesLower(t, 13));
+    }
+
+    @Test
     public void prazanTekstNemaKomada() {
         assertTrue(TtsClient.splitSentences("   ").isEmpty());
         assertTrue(TtsClient.splitSentences(null).isEmpty());

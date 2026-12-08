@@ -37,7 +37,22 @@ CASES = [
     ("1. januara 2026. godine", "prvog januara dve hiljade dvadeset šeste godine"),
     ("15.03.2026.", "petnaestog trećeg dve hiljade dvadeset šeste."),
     ("U 2026. godini", "U dve hiljade dvadeset šestoj godini"),
-    ("2026 g.", "dve hiljade dvadeset šest godine."),
+    ("2026 g.", "dve hiljade dvadeset šeste godine."),
+    # --- godina kao redni broj ženskog roda (2025 -> dve hiljade dvadeset peta) ---
+    ("Objavljeno je 2025.", "Objavljeno je dve hiljade dvadeset peta."),
+    ("Od 2020. do 2025.", "Od dve hiljade dvadesete do dve hiljade dvadeset pete."),
+    ("U 2025. smo počeli.", "U dve hiljade dvadeset petoj smo počeli."),
+    ("Krajem 2019. godine", "Krajem dve hiljade devetnaeste godine"),
+    ("2025 godine", "dve hiljade dvadeset pete godine"),
+    ("Ne 1999, nego 2001.", "Ne hiljadu devetsto devedeset devete, nego dve hiljade prve."),
+    # količina u istom opsegu NIJE godina
+    ("2000 evra", "dve hiljade evra"),
+    ("Verzija 1.5 radi, a 2026 g. je nova.",
+     "Verzija jedan zarez pet radi, a dve hiljade dvadeset šeste godine je nova."),
+    ("Prešli smo 5 km. Sutra nastavljamo.", "Prešli smo pet kilometara. Sutra nastavljamo."),
+    # --- tačka pred malim slovom nije kraj rečenice (pauza je zarez) ---
+    ("Prva rečenica. druga nastavlja.", "Prva rečenica, druga nastavlja."),
+    ("Prva rečenica. Druga nastavlja.", "Prva rečenica. Druga nastavlja."),
     # --- skraćenice ---
     ("npr. ovaj primer", "na primer ovaj primer"),
     ("i dr. i sl.", "i drugi i slično"),

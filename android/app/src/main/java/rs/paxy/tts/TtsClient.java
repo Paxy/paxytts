@@ -97,7 +97,10 @@ public final class TtsClient {
                         && numberDotContinuesDate(norm, i);
                 // "npr.", "str.", "dr." — tačka pripada skraćenici, ne rečenici
                 boolean abbrevDot = c == '.' && dotEndsAbbreviation(norm, i);
-                if (!decimal && !dateDot && !abbrevDot
+                // "Prva rečenica. druga nastavlja…" — posle tačke MALO slovo: rečenica teče dalje.
+                // Tačka je kraj samo kad sledi veliko slovo (ili je kraj teksta).
+                boolean continuesLower = sentenceContinuesLower(norm, i);
+                if (!decimal && !dateDot && !abbrevDot && !continuesLower
                         && (endsText || Character.isWhitespace(next)) && cur.length() >= 12) {
                     out.add(cur.toString().trim());
                     cur.setLength(0);
@@ -170,6 +173,22 @@ public final class TtsClient {
             }
         }
         return merged;
+    }
+
+    /**
+     * Tačka posle koje (posle razmaka) sledi MALO slovo nije kraj rečenice: tekst kao
+     * „Prva rečenica. druga nastavlja…" teče dalje i mora ostati jedan zahtev — inače model
+     * na isečenom komadu spusti intonaciju i napravi pauzu nasred rečenice.
+     */
+    static boolean sentenceContinuesLower(String s, int dotIndex) {
+        int k = dotIndex + 1;
+        while (k < s.length() && Character.isWhitespace(s.charAt(k))) {
+            k++;
+        }
+        if (k >= s.length()) {
+            return false;                       // kraj teksta je uvek kraj rečenice
+        }
+        return Character.isLowerCase(s.charAt(k));
     }
 
     /** Tačka posle skraćenice ("npr.", "str.", "dr.") nije kraj rečenice. */

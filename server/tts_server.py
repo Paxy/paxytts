@@ -350,6 +350,53 @@ def _norm_dates(t: str) -> str:
     return t
 
 
+# Godina je REDNI broj ženskog roda: "2025" -> "dve hiljade dvadeset peta", ne "…pet".
+_YEAR_RE = re.compile(r"(?<![\d.,])(\d{4})(\.?)(?!\d|[.,]\d)")
+# reč iza godine nosi padež
+_YEAR_CASE_WORD = {"godina": "f", "godine": "genf", "godini": "loc", "godinu": "acc"}
+# predlog ispred godine nosi padež (u 2025 -> u …petoj, od/do 2025 -> …pete)
+_YEAR_PREP = {"u": "loc", "ka": "loc", "od": "genf", "do": "genf", "pre": "genf", "posle": "genf",
+              "nakon": "genf", "tokom": "genf", "krajem": "genf", "početkom": "genf",
+              "sredinom": "genf", "iz": "genf", "sa": "genf", "ne": "genf", "ni": "genf",
+              "nego": "genf", "već": "genf"}
+
+
+def _norm_years(t: str) -> str:
+    """'2025' / '2025.' -> 'dve hiljade dvadeset peta'.
+
+    Godina u tekstu je redni broj (podrazumevana imenica je „godina"), pa kardinalni
+    oblik („dve hiljade dvadeset pet") nije srpski. Padež prati reč iza godine
+    (godini -> petoj, godine -> pete) ili predlog ispred (u -> petoj, od/do -> pete),
+    inače je nominativ (peta). Broj iza kojeg sledi obična reč NIJE godina nego količina
+    („2000 evra", „2025 zaposlenih") — takav broj ostaje kardinalni.
+    """
+    def rep(m):
+        y = int(m.group(1))
+        dot = m.group(2) or ""
+        if not (1900 <= y <= 2100):
+            return m.group(0)
+        nxt = t[m.end():].lstrip(" \t")
+        word = re.match(r"[A-Za-zŠĐČĆŽšđčćž]+", nxt)
+        case = ""
+        if word:
+            w = word.group(0).lower()
+            if w in _YEAR_CASE_WORD:
+                case = _YEAR_CASE_WORD[w]
+            elif w[:1].islower() and not dot:
+                return m.group(0)          # količina, ne godina
+        if not case:
+            pm = re.search(r"([a-zšđčćž]+)$", t[:m.start()].rstrip(" \t").lower())
+            if pm and pm.group(1) in _YEAR_PREP:
+                case = _YEAR_PREP[pm.group(1)]
+        # tačka posle godine pred malim slovom nije kraj rečenice — i ne pravi pauzu
+        # („u 2025. smo počeli“ -> „u …petoj smo počeli“, bez zareza)
+        if dot and nxt[:1].islower():
+            dot = ""
+        return _ord_last(y, case or "f") + dot
+
+    return _YEAR_RE.sub(rep, t)
+
+
 _ORD_MARK = re.compile(r"(?<!\d)(\d{1,3})\.(?=\s|$)")
 _NESTED_ORD = re.compile(r"(?<!\d)(\d{1,2}(?:\.\d{1,2})+)\.(?=\s|$)")
 
@@ -421,6 +468,23 @@ def _expand_abbrev(t: str) -> str:
     return t
 
 
+_PERIOD_LOWER = re.compile(r"([A-Za-zŠĐČĆŽšđčćž]{2,})\.(\s+)(?=[a-zšđčćž])")
+
+
+def _period_pause(t: str) -> str:
+    """Tačka posle koje rečenica nastavlja MALIM slovom nije kraj rečenice — to je pauza (zarez).
+
+    Model na tački nasred rečenice spusti intonaciju i napravi lažni kraj, a klijent takav
+    tekst ni ne seče (sve ostaje u jednom komadu). Radi PRE datuma i rednih brojeva, pa se
+    ovde dira samo tačka posle REČI; `npr. ovo` i `10. decembra` rešavaju svoja pravila.
+    """
+    def rep(m):
+        if m.group(1).lower() in _ABBREV:      # skraćenica, ne kraj rečenice
+            return m.group(0)
+        return m.group(1) + ", "
+    return _PERIOD_LOWER.sub(rep, t)
+
+
 # (jedan, 2–4, 5+), rod za broj 1 (jedan/jedna) i 2 (dva/dve)
 _UNITS = {
     "km/h": (("kilometar na sat", "kilometra na sat", "kilometara na sat"), "m"),
@@ -464,7 +528,7 @@ _UNITS = {
     "A": (("amper", "ampera", "ampera"), "m"),
 }
 _UNIT_ALT = "|".join(re.escape(k) for k in sorted(_UNITS, key=len, reverse=True))
-_UNIT_RE = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?)\s*(" + _UNIT_ALT + r")(?![\w/²³])")
+_UNIT_RE = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?)\s*(" + _UNIT_ALT + r")(?![\w/²³])(\.?)")
 _CUR_RE = re.compile(r"([€$])\s*(\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?)")
 _THOU = re.compile(r"^(\d{1,3}(?:[.,]\d{3})+)(?:[.,]\d{1,2})?$")
 _DEC = re.compile(r"^(\d+)[.,](\d{1,2})$")
@@ -517,11 +581,14 @@ def _expand_units(t: str) -> str:
         words, n, is_dec = parsed
         key = m.group(2)
         forms, _gender = _UNITS[key]
+        dot = m.group(3) or ""
+        if dot and t[m.end():].lstrip(" \t")[:1].islower():
+            dot = ""                    # „2026 g. je nova" — tačka posle jedinice nije kraj rečenice
         if is_dec:
-            return words + " " + forms[2]
+            return words + " " + forms[2] + dot
         if key == "g" and 1900 <= n <= 2100:        # "2026 g." je godina, ne gram
-            return f"{num2sr(n)} godine"
-        return _unit_form(n, key)
+            return f"{_ord_last(n, 'genf')} godine" + dot
+        return _unit_form(n, key) + dot
 
     def cur(m):
         parsed = _num_words(m.group(2))
@@ -727,6 +794,7 @@ def expand_acronyms(t: str) -> str:
 
 def prep_sr(text: str) -> str:
     out = "".join(_CYR.get(ch, ch) for ch in text)
+    out = _period_pause(out)        # "rečenica. nastavak" -> pauza; veliko slovo = pravi kraj
     out = _expand_abbrev(out)       # npr. -> na primer, str. -> strana, i dr. -> i drugi
     out = _norm_time_dot(out)       # u 9.30 h -> u devet i trideset (PRE jedinica: "30 h" ne sme u sate)
     out = _norm_ranges(out)         # 5-10 -> pet do deset, 3x4 -> tri puta četiri
@@ -735,6 +803,7 @@ def prep_sr(text: str) -> str:
     if ACRONYMS:
         out = expand_acronyms(out)
     out = _norm_dates(out)          # 10. decembra 2026. / 15.03.2026. / 2026. godine
+    out = _norm_years(out)          # 2025 -> dve hiljade dvadeset peta (pre brojeva: 1.250 ostaje količina)
     out = _norm_numbers(out)        # 1.250 / 1,250 / 1,5
     # vreme i rezultat PRE rednih brojeva: "13:45." ne sme da postane "četrdeset peti"
     out = re.sub(r"(\d{1,2}):(\d{2})",
