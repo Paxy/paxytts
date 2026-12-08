@@ -14,7 +14,9 @@ Chrome, a reader, "Select to Speak", accessibility tools, whatever you use.
 
 Everything runs on your own hardware. No cloud TTS, no per-character billing, no audio leaving your network.
 
-**Jump to:** [Features](#features) · [Documentation](#documentation) · [Download](#download) ·
+**Demo (short video):** <https://www.youtube.com/shorts/EuFf_f096jg>
+
+**Jump to:** [Features](#features) · [Demo](#demo) · [Documentation](#documentation) · [Download](#download) ·
 [Quick start](#quick-start) · [Security](#security-notes) · [License](#license)
 
 ```
@@ -28,6 +30,13 @@ Everything runs on your own hardware. No cloud TTS, no per-character billing, no
                                      │ suspend over SSH
                                      ▼
 ```
+
+## Demo
+
+[![PaxyTTS demo — Serbian TTS engine in Android](https://i.ytimg.com/vi/EuFf_f096jg/hq2.jpg)](https://www.youtube.com/shorts/EuFf_f096jg)
+
+*PaxyTTS demo integracije srpskog TTS engina u Android* — the engine plugged into Android's
+Text-to-speech settings, so any app can use it.
 
 ## Why this design
 

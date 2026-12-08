@@ -312,11 +312,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_json(self, obj: dict, code: int = 200) -> None:
         data = json.dumps(obj).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass                      # the phone hung up (skip/stop) — not an error
 
     def _proxy(self, port: int, path: str, body: bytes = b"", method: str = "GET") -> None:
         c = http.client.HTTPConnection(TTS_HOST, port, timeout=120)
@@ -325,15 +328,22 @@ class Handler(BaseHTTPRequestHandler):
             headers["Content-Type"] = self.headers.get("Content-Type", "application/json")
         c.request(method, path, body=body or None, headers=headers)
         r = c.getresponse()
-        self.send_response(r.status)
+        try:
+            self.send_response(r.status)
+        except (BrokenPipeError, ConnectionResetError):
+            c.close()
+            return
         for k, v in r.getheaders():
             if k.lower() in ("transfer-encoding", "connection", "content-length"):
                 continue
             self.send_header(k, v)
         data = r.read()
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass                      # the client gave up mid-response
         c.close()
 
     def _handle(self, method: str) -> None:
