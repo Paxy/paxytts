@@ -2,19 +2,14 @@ package rs.paxy.tts;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.DownloadManager;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
 import android.widget.AdapterView;
@@ -44,7 +39,6 @@ public class SettingsActivity extends Activity {
     private String updateTag;
     private String updateApkUrl;
     private String updateHtmlUrl;
-    private long updateDownloadId = -1;
 
     private final PcmPlayer player = new PcmPlayer();
 
@@ -259,9 +253,9 @@ public class SettingsActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Update available")
                 .setMessage("Version " + updateTag + " is published on GitHub; this phone has "
-                        + BuildConfig.VERSION_NAME + ".\n\nDownload it now? The APK installs over this app;"
-                        + " the server URL, token and voice setting are kept.")
-                .setPositiveButton("Download", (d, w) -> startUpdateDownload())
+                        + BuildConfig.VERSION_NAME + ".\n\nDownload opens the APK in your browser; install it"
+                        + " over this app — the server URL, token and voice setting are kept.")
+                .setPositiveButton("Download", (d, w) -> openUpdateDownload())
                 .setNeutralButton("Release page", (d, w) -> {
                     if (updateHtmlUrl != null) {
                         try {
@@ -280,86 +274,16 @@ public class SettingsActivity extends Activity {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
     }
 
-    private boolean canInstallApks() {
-        return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls();
-    }
-
-    private void startUpdateDownload() {
+    /** Opens the release APK in the browser: the user taps once more to install it. */
+    private void openUpdateDownload() {
         if (updateApkUrl == null) return;
-        if (!canInstallApks()) {
-            toast("Allow installing unknown apps for PaxyTTS");
-            try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception e) {
-                setStatus("Cannot open the unknown-sources screen: " + e);
-            }
-            return;
-        }
+        if (updateStatus != null) updateStatus.setText("Opening the download in your browser…");
         try {
-            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(updateApkUrl));
-            req.setTitle("PaxyTTS " + updateTag);
-            req.setDescription("Downloading the update");
-            req.setMimeType("application/vnd.android.package-archive");
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalFilesDir(this, null, "paxytts-" + updateTag + ".apk");
-            updateDownloadId = dm.enqueue(req);
-            prefs().edit().putLong("updateDownloadId", updateDownloadId).apply();
-            if (updateStatus != null) updateStatus.setText("Downloading " + updateTag
-                    + " — the installer opens when it finishes.");
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(updateApkUrl)));
         } catch (Exception e) {
-            if (updateStatus != null) updateStatus.setText("Download could not start: " + e);
+            toast("No browser for " + updateApkUrl);
+            setStatus("Cannot open " + updateApkUrl + ": " + e);
         }
-    }
-
-    private final BroadcastReceiver downloadReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
-            long expected = prefs().getLong("updateDownloadId", -1);
-            if (id != expected && id != updateDownloadId) return;
-            installDownloaded(id);
-        }
-    };
-
-    private void installDownloaded(long id) {
-        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-        Uri uri = null;
-        try {
-            uri = dm.getUriForDownloadedFile(id);
-        } catch (Exception e) {
-            setStatus("Cannot read the finished download: " + e);
-        }
-        if (uri == null) {
-            setStatus("Download finished — open the notification to install.");
-            return;
-        }
-        Intent i = new Intent(Intent.ACTION_VIEW);
-        i.setDataAndType(uri, "application/vnd.android.package-archive");
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try {
-            startActivity(i);
-            setStatus("Installer opened — confirm the install.");
-        } catch (Exception e) {
-            setStatus("Cannot open the installer: " + e + " (open the notification instead)");
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED);
-        else registerReceiver(downloadReceiver, filter);
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        try {
-            unregisterReceiver(downloadReceiver);
-        } catch (Exception ignored) { }
     }
 
     /** Ime modela (podebljano) + klikabilan link ispod, u novom browseru. */

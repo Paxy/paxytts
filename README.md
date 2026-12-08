@@ -102,9 +102,13 @@ Prebuilt APK (generic build — placeholder server URL and `CHANGE_ME` token, no
 ### Updates
 
 Settings has a **Check for updates** button: the app asks GitHub for the newest release of this
-repository (also once on start), turns the button into *Update to vX.Y.Z* when there is one, then
-downloads the APK and hands it to the installer — two taps, and the server URL, token and voice
-setting are kept. Android asks once for the "install unknown apps" permission for PaxyTTS.
+repository (also once on start) and, when there is one, turns the button into *Update to vX.Y.Z*.
+The download then opens the APK in the browser, so the install is Android's normal "unknown source"
+flow — the server URL, token and voice setting are kept.
+
+The app deliberately does **not** request `REQUEST_INSTALL_PACKAGES` and never installs anything by
+itself: an app that downloads and installs APKs is the pattern Play Protect flags as potentially
+harmful.
 
 Release APKs are signed with the project key (`CN=PaxyTTS`), read from `PAXYTTS_KEYSTORE*`
 environment variables at build time, so every release can be installed over the previous one:
