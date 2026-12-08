@@ -64,7 +64,7 @@ public class TtsClientTest {
     @Test
     public void dugackoTekstSeDeliNaKomade() {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 160; i++) {
+        for (int i = 0; i < 160; i++) {          // ~800 znakova bez interpunkcije
             sb.append("reč").append(i).append(' ');
         }
         List<String> p = TtsClient.splitSentences(sb.toString());
@@ -75,34 +75,54 @@ public class TtsClientTest {
     }
 
     @Test
-    public void prazanTekstNemaKomada() {
-        assertTrue(TtsClient.splitSentences("   ").isEmpty());
-        assertTrue(TtsClient.splitSentences(null).isEmpty());
-    }
-
-    @Test
-    public void yearDoesNotEndSentence() {
+    public void godinaNePrekidaRecenicu() {
+        // "2025. godine" je jedan zahtev — inače se čuje pauza posle godine
         List<String> p = TtsClient.splitSentences(
                 "Sastanak je zakazan za 10. decembra 2025. godine u podne.");
         assertEquals(1, p.size());
     }
 
     @Test
-    public void dateHelperKnowsMonths() {
-        String s = "10. decembra 2025. godine";
-        assertTrue(TtsClient.numberDotContinuesDate(s, 2));
-        assertTrue(TtsClient.numberDotContinuesDate(s, 18));
+    public void datumNePrekidaRecenicu() {
+        List<String> p = TtsClient.splitSentences(
+                "Objavljeno je 10. decembra 2025. godine na sajtu fakulteta.");
+        assertEquals(1, p.size());
     }
 
     @Test
-    public void abbreviationDoesNotEndSentence() {
+    public void tackaPosleBrojaSveJednoDeliKadSlediVelikoSlovo() {
+        List<String> p = TtsClient.splitSentences("Bilo ih je 5. Sutra idemo dalje u grad.");
+        assertEquals(2, p.size());
+    }
+
+    @Test
+    public void deoVan2025Godine() {
+        List<String> p = TtsClient.splitSentences("Do 2025. doneli su nove propise o radu.");
+        assertEquals(1, p.size());
+    }
+
+    @Test
+    public void dateHelperPrepoznajeMesec() {
+        String s = "10. decembra 2025. godine";
+        assertTrue(TtsClient.numberDotContinuesDate(s, 2));      // posle "10"
+        assertTrue(TtsClient.numberDotContinuesDate(s, 18));     // posle "2025"
+    }
+
+    @Test
+    public void prazanTekstNemaKomada() {
+        assertTrue(TtsClient.splitSentences("   ").isEmpty());
+        assertTrue(TtsClient.splitSentences(null).isEmpty());
+    }
+
+    @Test
+    public void skracenicaNePrekidaRecenicu() {
         List<String> p = TtsClient.splitSentences(
                 "Na stranici piše npr. ovo je dovoljno dug primer za test.");
         assertEquals(1, p.size());
     }
 
     @Test
-    public void pageReferenceDoesNotEndSentence() {
+    public void stranaNePrekidaRecenicu() {
         List<String> p = TtsClient.splitSentences(
                 "Vidi str. 5 u priručniku koji je zaista debeo.");
         assertEquals(1, p.size());

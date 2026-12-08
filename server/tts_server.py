@@ -9,7 +9,7 @@ Endpoints
 Env
   TTS_ENGINE=chatterbox|styletts2   (default chatterbox)
   TTS_PORT=8781
-  TTS_REF=/opt/paxytts/ref/voice.wav (referentni glas za srpski)
+  TTS_REF=/opt/paxytts/ref/voice.wav  (referentni glas za srpski)
   TTS_EXAG=0.3  TTS_CFG=0.5
   TTS_VOICE=dragana                  (styletts2 preset)
   TTS_DEVICE=auto|cpu|cuda

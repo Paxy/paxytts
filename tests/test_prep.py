@@ -3,15 +3,14 @@
 rasponi, rimski brojevi, vreme, minus, decimale.
 
 Pokretanje (na mašini gde su numpy/fastapi u venv-u):
-    python3 tests/test_prep.py   (host with numpy+fastapi)
+    /opt/paxytts/cb/venv/bin/python test_prep.py
 """
 import importlib.util
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-spec = importlib.util.spec_from_file_location(
-    "tts_server", os.path.join(HERE, os.pardir, "server", "tts_server.py"))
+spec = importlib.util.spec_from_file_location("tts_server", os.path.join(HERE, os.pardir, "server", "tts_server.py"))
 assert spec and spec.loader
 srv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(srv)

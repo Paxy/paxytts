@@ -18,15 +18,15 @@ public final class TtsClient {
 
     public static final int SAMPLE_RATE = 24000;
     /**
-     * Longest chunk sent to the server in one request. Anything longer is cut and closed
-     * with a period (the model invents a tail on truncated text), so the limit is high on
-     * purpose: at 320 the artificial period only appears in extreme run-on sentences.
+     * Najduži komad koji ide serveru u jednom zahtevu. Preko ovoga se rečenica seče i
+     * dobija tačku (model na odsečenom tekstu izmišlja rep), pa je granica namerno
+     * visoka: na 320 se veštačka tačka javlja samo kod ekstremno dugačkih rečenica.
      */
     public static final int MAX_CHUNK = 320;
     public static final String DEFAULT_BASE = "http://192.168.1.10:8790";
 
     /** Podrazumevani API token (menja se u Podešavanjima). Gateway odbija zahteve bez njega. */
-    public static final String DEFAULT_TOKEN = "CHANGE_ME";   // isti token kao na gateway-u
+    public static final String DEFAULT_TOKEN = "CHANGE_ME";
     public static volatile String API_TOKEN = DEFAULT_TOKEN;
 
     /** Dodaje token na već formiran URL. */
@@ -91,11 +91,11 @@ public final class TtsClient {
                 boolean decimal = c == '.' && i > 0 && i + 1 < norm.length()
                         && Character.isDigit(norm.charAt(i - 1)) && Character.isDigit(next);
                 boolean endsText = (i + 1 >= norm.length());
-                // "2025. godine", "10. decembra": dot after a number, the sentence continues —
-                // splitting here sends "2025." and "godine" as two requests (two pauses)
+                // "2025. godine", "10. decembra": tačka posle broja, a rečenica teče dalje —
+                // ako se ovde preseče, server dobije "2025." i "godine" kao dve rečenice (dve pauze)
                 boolean dateDot = c == '.' && i > 0 && Character.isDigit(norm.charAt(i - 1))
                         && numberDotContinuesDate(norm, i);
-                // "npr.", "str.", "dr." — the dot belongs to the abbreviation, not to the sentence
+                // "npr.", "str.", "dr." — tačka pripada skraćenici, ne rečenici
                 boolean abbrevDot = c == '.' && dotEndsAbbreviation(norm, i);
                 if (!decimal && !dateDot && !abbrevDot
                         && (endsText || Character.isWhitespace(next)) && cur.length() >= 12) {
@@ -172,7 +172,7 @@ public final class TtsClient {
         return merged;
     }
 
-    /** A dot after an abbreviation ("npr.", "str.", "dr.") is not the end of a sentence. */
+    /** Tačka posle skraćenice ("npr.", "str.", "dr.") nije kraj rečenice. */
     static boolean dotEndsAbbreviation(String s, int dotIndex) {
         int b = dotIndex - 1;
         while (b >= 0 && Character.isLetter(s.charAt(b))) {
@@ -185,14 +185,14 @@ public final class TtsClient {
         return ABBREV_WORDS.contains(s.substring(start, dotIndex).toLowerCase());
     }
 
-    /** Abbreviations after which a dot does not end the sentence. */
+    /** Skraćenice posle kojih tačka ne prekida rečenicu. */
     private static final java.util.Set<String> ABBREV_WORDS = new java.util.HashSet<>(java.util.Arrays.asList(
             "npr", "tj", "itd", "dr", "prof", "doc", "mr", "str", "br", "ul", "god", "sv", "tzv",
             "sl", "ost", "op", "cl", "čl", "st", "tbl", "upor", "g", "t.j", "o.g", "v.d"));
 
     /**
-     * True when the dot at {@code dotIndex} belongs to a date/year that continues ("2025. godine",
-     * "10. decembra", "2025. brings…") — then it is NOT the end of the sentence.
+     * Da li tačka na {@code dotIndex} pripada datumu/godini koja se nastavlja ("2025. godine",
+     * "10. decembra", "2025. donosi…") — tada NIJE kraj rečenice.
      */
     static boolean numberDotContinuesDate(String s, int dotIndex) {
         int k = dotIndex + 1;
@@ -207,22 +207,23 @@ public final class TtsClient {
             e++;
         }
         if (e == k) {
-            return false;                       // a word has to follow
+            return false;                       // posle tačke nije reč (npr. "5.!" ili "5. 6.")
         }
         String word = s.substring(k, e).toLowerCase();
         if (DATE_WORDS.contains(word)) {
             return true;
         }
+        // godina (3-4 cifre) za kojom rečenica nastavlja malim slovom: "2025. donosi promene"
         int b = dotIndex - 1;
         int digits = 0;
         while (b >= 0 && Character.isDigit(s.charAt(b))) {
             digits++;
             b--;
         }
-        return digits >= 3 && Character.isLowerCase(s.charAt(k));   // "2025. brings…"
+        return digits >= 3 && Character.isLowerCase(s.charAt(k));
     }
 
-    /** Words that make "N." a date/year instead of a new sentence. */
+    /** Reči koje posle "N." znače datum/godinu, ne novu rečenicu. */
     private static final java.util.Set<String> DATE_WORDS = new java.util.HashSet<>(java.util.Arrays.asList(
             "godine", "godini", "godinu", "godina", "g",
             "januar", "januara", "januaru", "januarom",
@@ -238,7 +239,7 @@ public final class TtsClient {
             "novembar", "novembra", "novembru", "novembrom",
             "decembar", "decembra", "decembru", "decembrom"));
 
-    /** Kaže gateway-u da ne gasi GPU računar (minutes=0 poništava). Ne blokira UI. */
+    /** Kaže gateway-u da ne gasi GPU host (minutes=0 poništava). Ne blokira UI. */
     public static void hold(final String base, final int minutes) {
         new Thread(new Runnable() {
             @Override
