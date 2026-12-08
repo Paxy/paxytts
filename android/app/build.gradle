@@ -2,8 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
-def appVersion = "1.35"
-def appVersionCode = 36
+def appVersion = "1.36"
+def appVersionCode = 37
 
 // Release signing comes from the environment so no key material lives in the repo.
 // Set PAXYTTS_KEYSTORE / PAXYTTS_KEYSTORE_PASSWORD / PAXYTTS_KEY_ALIAS / PAXYTTS_KEY_PASSWORD;

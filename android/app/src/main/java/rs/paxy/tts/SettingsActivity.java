@@ -350,7 +350,7 @@ public class SettingsActivity extends Activity {
                 });
                 String url = TtsClient.buildUrl(base,
                         "Zdravo. Ovo je test PaxyTTS glasa na srpskom jeziku.", voice, "pcm16");
-                player.play(url);
+                player.play(url, message -> runOnUiThread(() -> setStatus(message)));
             }
         }, "tts-test").start();
     }
