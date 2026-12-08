@@ -1,0 +1,57 @@
+name: release-apk
+
+# Builds the Android app from the tagged commit, scans the artifact for private
+# values, and attaches paxytts-<version>.apk to the GitHub release for that tag.
+# No secrets are needed: the run uses the workflow's own GITHUB_TOKEN.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Unit tests + debug APK
+        working-directory: android
+        run: gradle --no-daemon --console=plain testDebugUnitTest assembleDebug
+
+      - name: Verify the artifact carries no private values
+        working-directory: android
+        run: |
+          set -euo pipefail
+          apk=$(ls app/build/outputs/apk/debug/paxytts-*.apk)
+          echo "artifact: $apk"
+          aapt2=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name aapt2 | sort -r | head -1)
+          "$aapt2" dump badging "$apk" | head -2
+          unzip -p "$apk" 'classes*.dex' > /tmp/classes.dex
+          if strings /tmp/classes.dex | grep -qE '172\.16\.|10\.0\.0\.|/home/paxy|paxy\.in\.rs'; then
+            echo "::error::APK contains a private address or path"; exit 1
+          fi
+          strings /tmp/classes.dex | grep -q CHANGE_ME || { echo "::error::placeholder token missing"; exit 1; }
+
+      - name: Attach APK to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: PaxyTTS ${{ github.ref_name }}
+          files: android/app/build/outputs/apk/debug/paxytts-*.apk
+          fail_on_unmatched_files: true
+          body: |
+            Debug-signed APK, generic build: placeholder server URL (`http://192.168.1.10:8790`)
+            and `CHANGE_ME` token — set the real ones in the app's settings.

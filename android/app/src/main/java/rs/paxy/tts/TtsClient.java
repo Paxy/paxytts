@@ -172,6 +172,24 @@ public final class TtsClient {
         return merged;
     }
 
+    /** A dot after an abbreviation ("npr.", "str.", "dr.") is not the end of a sentence. */
+    static boolean dotEndsAbbreviation(String s, int dotIndex) {
+        int b = dotIndex - 1;
+        while (b >= 0 && Character.isLetter(s.charAt(b))) {
+            b--;
+        }
+        int start = b + 1;
+        if (start == dotIndex || dotIndex - start > 5) {
+            return false;
+        }
+        return ABBREV_WORDS.contains(s.substring(start, dotIndex).toLowerCase());
+    }
+
+    /** Abbreviations after which a dot does not end the sentence. */
+    private static final java.util.Set<String> ABBREV_WORDS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "npr", "tj", "itd", "dr", "prof", "doc", "mr", "str", "br", "ul", "god", "sv", "tzv",
+            "sl", "ost", "op", "cl", "čl", "st", "tbl", "upor", "g", "t.j", "o.g", "v.d"));
+
     /**
      * True when the dot at {@code dotIndex} belongs to a date/year that continues ("2025. godine",
      * "10. decembra", "2025. brings…") — then it is NOT the end of the sentence.
