@@ -135,6 +135,14 @@ public class TtsClientTest {
     }
 
     @Test
+    public void jednoslovnaSkracenicaNePrekidaRecenicu() {
+        // „g." je skraćenica od godina — jedno slovo + tačka nikad nije kraj rečenice
+        List<String> p = TtsClient.splitSentences(
+                "To se desilo prošle g. i niko nije reagovao na vreme.");
+        assertEquals(1, p.size());
+    }
+
+    @Test
     public void prazanTekstNemaKomada() {
         assertTrue(TtsClient.splitSentences("   ").isEmpty());
         assertTrue(TtsClient.splitSentences(null).isEmpty());

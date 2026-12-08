@@ -469,6 +469,49 @@ def _expand_abbrev(t: str) -> str:
 
 
 _PERIOD_LOWER = re.compile(r"([A-Za-zŠĐČĆŽšđčćž]{2,})\.(\s+)(?=[a-zšđčćž])")
+# „g." = godina, ali samo kad NE stoji uz broj ("2026 g." i "5 g." rešava _expand_units)
+_G_ABBREV = re.compile(r"(?<!\d\s)(?<!\d)g\.(?=\s|$|[,;:!?)])", re.I)
+# skraćenica koju ne znamo (jedno slovo + tačka, npr. „v.") — čita se slovo po slovo
+_UNKNOWN_ABBREV = re.compile(r"(?<![\w])([A-Za-zŠĐČĆŽšđčćž])\.(?=\s|$|[,;:!?)])")
+
+
+def _dot_is_ending(t: str, end: int) -> bool:
+    """Da li tačka na poziciji `end` (posle skraćenice) završava rečenicu.
+
+    Završava kad je kraj teksta ili kad sledi veliko slovo; pred malim slovom rečenica
+    teče dalje („prošle g. smo bili"), pa se tačka ne čita.
+    """
+    after = t[end:].lstrip(" \t")
+    return (not after) or after[:1].isupper()
+
+
+def _expand_g_abbrev(t: str) -> str:
+    """„prošle g." -> „prošle godine".
+
+    Iza broja ovaj skraćeni oblik rešava `_expand_units` (2026 g. -> …šeste godine,
+    5 g. -> pet grama), pa se ovde diraju samo samostalna „g.".
+    """
+    def rep(m):
+        tok = m.group(0)
+        w = "godine"
+        w = w[0].upper() + w[1:] if tok[:1].isupper() else w
+        return w + ("." if _dot_is_ending(t, m.end()) else "")
+    return _G_ABBREV.sub(rep, t)
+
+
+def _spell_unknown_abbrev(t: str) -> str:
+    """Skraćenicu koju ne znamo izgovaramo slovo po slovo („v." -> „ve").
+
+    Jedno slovo + tačka je uvek skraćenica, nikad reč. Samoglasnike ne diramo jer su
+    to i samostalne reči („i", „u", „a", „o"); poznate skraćenice rešava `_expand_abbrev`.
+    """
+    def rep(m):
+        ch = m.group(1)
+        if ch.lower() in "aeiou" or ch.lower() in _ABBREV:
+            return m.group(0)
+        return _spell(ch) + ("." if _dot_is_ending(t, m.end()) else "")
+
+    return _UNKNOWN_ABBREV.sub(rep, t)
 
 
 def _period_pause(t: str) -> str:
@@ -795,6 +838,7 @@ def expand_acronyms(t: str) -> str:
 def prep_sr(text: str) -> str:
     out = "".join(_CYR.get(ch, ch) for ch in text)
     out = _period_pause(out)        # "rečenica. nastavak" -> pauza; veliko slovo = pravi kraj
+    out = _expand_g_abbrev(out)     # prošle g. -> prošle godine (posle broja: _expand_units)
     out = _expand_abbrev(out)       # npr. -> na primer, str. -> strana, i dr. -> i drugi
     out = _norm_time_dot(out)       # u 9.30 h -> u devet i trideset (PRE jedinica: "30 h" ne sme u sate)
     out = _norm_ranges(out)         # 5-10 -> pet do deset, 3x4 -> tri puta četiri
@@ -802,6 +846,7 @@ def prep_sr(text: str) -> str:
     out = _expand_roman(out)        # XXI vek -> dvadeset prvi vek
     if ACRONYMS:
         out = expand_acronyms(out)
+    out = _spell_unknown_abbrev(out)  # nepoznata skraćenica -> slovo po slovo (v. -> ve)
     out = _norm_dates(out)          # 10. decembra 2026. / 15.03.2026. / 2026. godine
     out = _norm_years(out)          # 2025 -> dve hiljade dvadeset peta (pre brojeva: 1.250 ostaje količina)
     out = _norm_numbers(out)        # 1.250 / 1,250 / 1,5

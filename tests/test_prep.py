@@ -50,6 +50,12 @@ CASES = [
     ("Verzija 1.5 radi, a 2026 g. je nova.",
      "Verzija jedan zarez pet radi, a dve hiljade dvadeset šeste godine je nova."),
     ("Prešli smo 5 km. Sutra nastavljamo.", "Prešli smo pet kilometara. Sutra nastavljamo."),
+    # --- „g." = godine (posle reči), a nepoznata skraćenica se čita slovo po slovo ---
+    ("Prošle g. smo bili na moru.", "Prošle godine smo bili na moru."),
+    ("To se desilo prošle g.", "To se desilo prošle godine."),
+    ("Vidi v. 5 u priručniku.", "Vidi ve pet u priručniku."),
+    ("5 g. soli", "pet grama soli"),
+    ("I onda smo otišli u grad.", "I onda smo otišli u grad."),
     # --- tačka pred malim slovom nije kraj rečenice (pauza je zarez) ---
     ("Prva rečenica. druga nastavlja.", "Prva rečenica, druga nastavlja."),
     ("Prva rečenica. Druga nastavlja.", "Prva rečenica. Druga nastavlja."),

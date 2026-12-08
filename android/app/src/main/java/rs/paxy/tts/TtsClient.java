@@ -201,6 +201,10 @@ public final class TtsClient {
         if (start == dotIndex || dotIndex - start > 5) {
             return false;
         }
+        // jedno slovo + tačka je uvek skraćenica („g.", „v."), nikad kraj rečenice
+        if (dotIndex - start == 1) {
+            return true;
+        }
         return ABBREV_WORDS.contains(s.substring(start, dotIndex).toLowerCase());
     }
 
