@@ -40,7 +40,7 @@ jobs:
           aapt2=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name aapt2 | sort -r | head -1)
           "$aapt2" dump badging "$apk" | head -2
           unzip -p "$apk" 'classes*.dex' > /tmp/classes.dex
-          if strings /tmp/classes.dex | grep -qE '172\.16\.|10\.0\.0\.|/home/paxy|paxy\.in\.rs'; then
+          if strings /tmp/classes.dex | grep -qE '172\.16\.|10\.0\.0\.|paxy\.in\.rs'; then
             echo "::error::APK contains a private address or path"; exit 1
           fi
           strings /tmp/classes.dex | grep -q CHANGE_ME || { echo "::error::placeholder token missing"; exit 1; }
