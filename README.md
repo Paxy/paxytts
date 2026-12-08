@@ -99,6 +99,18 @@ tests/     sr.txt en.txt                     # fixed sentence sets for the ASR r
 Prebuilt APK (generic build — placeholder server URL and `CHANGE_ME` token, no personal data):
 **<https://github.com/Paxy/paxytts/releases>**. Source for it is in `android/`.
 
+### Updates
+
+Settings has a **Check for updates** button: the app asks GitHub for the newest release of this
+repository (also once on start), turns the button into *Update to vX.Y.Z* when there is one, then
+downloads the APK and hands it to the installer — two taps, and the server URL, token and voice
+setting are kept. Android asks once for the "install unknown apps" permission for PaxyTTS.
+
+Release APKs are signed with the project key (`CN=PaxyTTS`), read from `PAXYTTS_KEYSTORE*`
+environment variables at build time, so every release can be installed over the previous one.
+The 1.33 release was debug-signed with a throwaway CI key, so installing any newer build over it
+requires one uninstall first.
+
 ## Quick start
 
 1. **GPU box** — python/torch, Chatterbox, a reference voice, and (for Serbian) the T3 head →

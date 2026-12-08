@@ -1,13 +1,20 @@
 package rs.paxy.tts;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
 import android.widget.AdapterView;
@@ -18,6 +25,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 /** Podešavanja: URL servera, glas, test sinteze i prečica ka sistemskom izboru TTS engine-a. */
 public class SettingsActivity extends Activity {
@@ -31,6 +39,13 @@ public class SettingsActivity extends Activity {
     private EditText tokenField;
     private Spinner voiceSpinner;
     private TextView status;
+    private TextView updateStatus;
+    private Button updateButton;
+    private String updateTag;
+    private String updateApkUrl;
+    private String updateHtmlUrl;
+    private long updateDownloadId = -1;
+
     private final PcmPlayer player = new PcmPlayer();
 
     @Override
@@ -69,6 +84,20 @@ public class SettingsActivity extends Activity {
         version.setTextColor(Color.GRAY);
         version.setPadding(0, 4, 0, 24);
         root.addView(version);
+
+        updateButton = new Button(this);
+        updateButton.setText("Check for updates");
+        updateButton.setOnClickListener(v -> {
+            if (updateApkUrl != null) showUpdateDialog();
+            else checkForUpdates(true);
+        });
+        root.addView(updateButton);
+
+        updateStatus = new TextView(this);
+        updateStatus.setTextSize(12);
+        updateStatus.setTextColor(Color.GRAY);
+        updateStatus.setPadding(0, 0, 0, 24);
+        root.addView(updateStatus);
 
         TextView urlLabel = new TextView(this);
         urlLabel.setText("Adresa servera:");
@@ -184,6 +213,153 @@ public class SettingsActivity extends Activity {
         root.addView(status);
 
         setContentView(scroll);
+
+        checkForUpdates(false);
+    }
+
+    // ------------------------------------------------------------- updates
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences(PaxyTtsService.PREFS, MODE_PRIVATE);
+    }
+
+    private void checkForUpdates(boolean interactive) {
+        final String current = BuildConfig.VERSION_NAME;
+        if (interactive && updateStatus != null) updateStatus.setText("Checking GitHub for a newer release…");
+        UpdateChecker.check(current, (release, error) -> runOnUiThread(() -> {
+            if (error != null) {
+                if (updateStatus != null) updateStatus.setText("Update check failed: " + error);
+                if (interactive) toast("Update check failed: " + error);
+                return;
+            }
+            if (release == null || release.apkUrl == null) {
+                if (updateStatus != null) updateStatus.setText("The latest release carries no APK.");
+                return;
+            }
+            updateTag = release.tag;
+            updateApkUrl = release.apkUrl;
+            updateHtmlUrl = release.htmlUrl;
+            if (UpdateChecker.isNewer(release.tag, current)) {
+                if (updateButton != null) updateButton.setText("Update to " + release.tag);
+                if (updateStatus != null) updateStatus.setText("New version available: " + release.tag
+                        + " (installed: " + current + ")");
+                String dismissed = prefs().getString("dismissedUpdate", "");
+                if (interactive || !release.tag.equals(dismissed)) showUpdateDialog();
+            } else {
+                updateApkUrl = null;
+                if (updateButton != null) updateButton.setText("Check for updates");
+                if (updateStatus != null) updateStatus.setText("Up to date (" + current + ")");
+                if (interactive) toast("You are on the latest version (" + current + ")");
+            }
+        }));
+    }
+
+    private void showUpdateDialog() {
+        if (updateApkUrl == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Update available")
+                .setMessage("Version " + updateTag + " is published on GitHub; this phone has "
+                        + BuildConfig.VERSION_NAME + ".\n\nDownload it now? The APK installs over this app;"
+                        + " the server URL, token and voice setting are kept.")
+                .setPositiveButton("Download", (d, w) -> startUpdateDownload())
+                .setNeutralButton("Release page", (d, w) -> {
+                    if (updateHtmlUrl != null) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(updateHtmlUrl)));
+                        } catch (Exception e) {
+                            toast("No browser for " + updateHtmlUrl);
+                        }
+                    }
+                })
+                .setNegativeButton("Later", (d, w) -> prefs().edit()
+                        .putString("dismissedUpdate", updateTag).apply())
+                .show();
+    }
+
+    private void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    }
+
+    private boolean canInstallApks() {
+        return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls();
+    }
+
+    private void startUpdateDownload() {
+        if (updateApkUrl == null) return;
+        if (!canInstallApks()) {
+            toast("Allow installing unknown apps for PaxyTTS");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                setStatus("Cannot open the unknown-sources screen: " + e);
+            }
+            return;
+        }
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(updateApkUrl));
+            req.setTitle("PaxyTTS " + updateTag);
+            req.setDescription("Downloading the update");
+            req.setMimeType("application/vnd.android.package-archive");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalFilesDir(this, null, "paxytts-" + updateTag + ".apk");
+            updateDownloadId = dm.enqueue(req);
+            prefs().edit().putLong("updateDownloadId", updateDownloadId).apply();
+            if (updateStatus != null) updateStatus.setText("Downloading " + updateTag
+                    + " — the installer opens when it finishes.");
+        } catch (Exception e) {
+            if (updateStatus != null) updateStatus.setText("Download could not start: " + e);
+        }
+    }
+
+    private final BroadcastReceiver downloadReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+            long expected = prefs().getLong("updateDownloadId", -1);
+            if (id != expected && id != updateDownloadId) return;
+            installDownloaded(id);
+        }
+    };
+
+    private void installDownloaded(long id) {
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        Uri uri = null;
+        try {
+            uri = dm.getUriForDownloadedFile(id);
+        } catch (Exception e) {
+            setStatus("Cannot read the finished download: " + e);
+        }
+        if (uri == null) {
+            setStatus("Download finished — open the notification to install.");
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(uri, "application/vnd.android.package-archive");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(i);
+            setStatus("Installer opened — confirm the install.");
+        } catch (Exception e) {
+            setStatus("Cannot open the installer: " + e + " (open the notification instead)");
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED);
+        else registerReceiver(downloadReceiver, filter);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        try {
+            unregisterReceiver(downloadReceiver);
+        } catch (Exception ignored) { }
     }
 
     /** Ime modela (podebljano) + klikabilan link ispod, u novom browseru. */
