@@ -13,10 +13,14 @@ Env
   TTS_EXAG=0.3  TTS_CFG=0.5
   TTS_VOICE=dragana                  (styletts2 preset)
   TTS_DEVICE=auto|cpu|cuda
+  TTS_PRELOAD=0|1                    (1 = učita model odmah; 0 = na prvi zahtev)
+  TTS_IDLE_UNLOAD=300                (sekunde mirovanja posle kojih se model istovari; 0 = nikad)
+  TTS_VRAM_MIN_GB=8                  (ispod ovoliko slobodnog VRAM-a istovari ollama model)
 """
 from __future__ import annotations
 
 import collections
+import gc
 import io
 import os
 import re
@@ -79,7 +83,14 @@ def _cache_put(key, pcm: bytes):
             _cache_bytes -= len(old)
 _lock = threading.Lock()
 _st: dict = {"ready": False, "load_s": None, "error": None, "model": None, "engine": ENGINE,
-             "t3": {}, "langs": []}
+             "t3": {}, "langs": [], "last_used": 0.0, "loads": 0, "unloads": 0}
+
+# --- model se drži samo dok se koristi: učita se na prvi zahtev, istovari posle mirovanja ---
+TTS_PRELOAD = os.environ.get("TTS_PRELOAD", "0") == "1"
+TTS_IDLE_UNLOAD = float(os.environ.get("TTS_IDLE_UNLOAD", "300"))  # 0 = nikad ne istovaruj
+TTS_LOAD_WAIT = float(os.environ.get("TTS_LOAD_WAIT", "180"))      # koliko zahtev čeka na load
+TTS_VRAM_MIN_GB = float(os.environ.get("TTS_VRAM_MIN_GB", "8"))    # ispod ovoga: istovari ollama model
+_load_lock = threading.Lock()
 
 # ---------------- detekcija jezika ----------------
 _EN_WORDS = re.compile(r"\b(the|and|is|are|was|were|you|your|of|to|in|for|with|that|this|have|has|will|"
@@ -951,6 +962,7 @@ def split_by_lang(text: str) -> list[tuple[str, str]]:
 
 def _load():
     t0 = time.time()
+    _st["error"] = None
     try:
         if ENGINE == "chatterbox":
             import glob
@@ -1000,13 +1012,117 @@ def _load():
             _st["langs"] = ["sr"]
         _st["load_s"] = round(time.time() - t0, 2)
         _st["ready"] = True
+        _st["loads"] = _st.get("loads", 0) + 1
+        _st["last_used"] = time.time()
     except Exception as exc:  # noqa: BLE001
         _st["error"] = f"{type(exc).__name__}: {exc}"
 
 
+def _vram_free_bytes():
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            return None
+        free, _total = torch.cuda.mem_get_info()
+        return free
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _yield_ollama_vram(need_bytes: int) -> bool:
+    """Ako VRAM drži ollama model (qwen4), istovari ga — govor ima prednost, LLM se sam vrati."""
+    import json as _json
+    import urllib.request
+    url = os.environ.get("TTS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+    try:
+        with urllib.request.urlopen(url + "/api/ps", timeout=4) as r:
+            models = [m.get("name") for m in _json.loads(r.read().decode("utf-8", "replace")).get("models", [])]
+        if not models:
+            return False
+        for name in models:
+            if not name:
+                continue
+            body = _json.dumps({"model": name, "keep_alive": 0}).encode()
+            req = urllib.request.Request(url + "/api/generate", data=body,
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=120).read()   # čeka i tekući turn, pa istovari
+        for _ in range(30):
+            time.sleep(1)
+            free = _vram_free_bytes()
+            if free is None or free >= need_bytes:
+                break
+        print("ollama model istovaren da TTS dobije VRAM", flush=True)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        print(f"upozorenje: nisam mogao da istovarim ollama model ({type(exc).__name__}: {exc})",
+              flush=True)
+        return False
+
+
+def _ensure_loaded() -> None:
+    """Model se učitava na prvi zahtev (i posle istovara); ostali zahtevi čekaju isti load."""
+    if _st["ready"]:
+        _st["last_used"] = time.time()
+        return
+    if not _load_lock.acquire(timeout=TTS_LOAD_WAIT):
+        raise HTTPException(503, "model se učitava (red je pun, pokušaj ponovo)")
+    try:
+        if not _st["ready"]:
+            if ENGINE == "chatterbox" and DEVICE != "cpu":
+                need = int(TTS_VRAM_MIN_GB * 2**30)
+                free = _vram_free_bytes()
+                if free is not None and free < need:
+                    print(f"VRAM slobodno {free / 2**30:.1f} GB < {TTS_VRAM_MIN_GB:.0f} GB", flush=True)
+                    _yield_ollama_vram(need)
+            _load()
+    finally:
+        _load_lock.release()
+    if not _st["ready"]:
+        raise HTTPException(503, f"model not ready ({_st['error'] or 'loading'})")
+    _st["last_used"] = time.time()
+
+
+def _unload(reason: str = "idle") -> None:
+    """Isprazni VRAM/RAM (težine ostaju na disku); sledeći zahtev ih ponovo učita."""
+    if not _st["ready"]:
+        return
+    _st["model"] = None
+    _st["t3"] = {}
+    _st["ready"] = False
+    _st["load_s"] = None
+    _st["last_used"] = 0.0
+    _st["unloads"] = _st.get("unloads", 0) + 1
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+    except Exception:  # noqa: BLE001
+        pass
+    print(f"model istovaren ({reason}) — VRAM oslobođen", flush=True)
+
+
+def _idle_watchdog() -> None:
+    while True:
+        time.sleep(10)
+        if TTS_IDLE_UNLOAD <= 0 or not _st["ready"] or _waiting:
+            continue
+        if (time.time() - _st.get("last_used", 0)) < TTS_IDLE_UNLOAD:
+            continue
+        if _synth_lock.acquire(timeout=0.5):   # znači nema sinteze u toku
+            try:
+                _unload(f"idle {int(TTS_IDLE_UNLOAD)}s")
+            finally:
+                _synth_lock.release()
+
+
+
 @app.on_event("startup")
 def _startup():
-    threading.Thread(target=_load, daemon=True).start()
+    threading.Thread(target=_idle_watchdog, daemon=True).start()
+    if TTS_PRELOAD:
+        threading.Thread(target=_load, daemon=True).start()
 
 
 class TTSReq(BaseModel):
@@ -1016,8 +1132,6 @@ class TTSReq(BaseModel):
 
 
 def _synth(text: str, lang: str = "auto") -> tuple[np.ndarray, str]:
-    if not _st["ready"]:
-        raise HTTPException(503, f"model not ready ({_st['error'] or 'loading'})")
     text = (text or "").strip()
     if not text:
         raise HTTPException(400, "empty text")
@@ -1027,13 +1141,14 @@ def _synth(text: str, lang: str = "auto") -> tuple[np.ndarray, str]:
         text += "."
     elif text[-1] in ":;,–-":
         text = text[:-1].rstrip() + "."
-    kind, model, dev = _st["model"]
     use = detect_lang(text) if lang in ("auto", "", None) else lang
-    segs = split_by_lang(text) if (MIXED and lang in ("auto", "", None)) else []
     key = (use, text)
-    cached = _cache_get(key)
+    cached = _cache_get(key)          # keširan tekst ne dira ni VRAM ni model
     if cached is not None:
         return np.frombuffer(cached, dtype="<i2").astype(np.float32) / 32768.0, use
+    _ensure_loaded()                  # učitava se na zahtev (posle istovara ponovo)
+    kind, model, dev = _st["model"]
+    segs = split_by_lang(text) if (MIXED and lang in ("auto", "", None)) else []
     if use not in _st["langs"]:
         raise HTTPException(400, f"jezik '{use}' nije podržan na ovom motoru ({_st['langs']})")
     global _waiting
@@ -1049,7 +1164,9 @@ def _synth(text: str, lang: str = "auto") -> tuple[np.ndarray, str]:
             _stats["busy"] += 1
             raise HTTPException(503, "server busy (predugo čekanje)")
         try:
-            return _synth_locked(text, use, kind, model, key)
+            res = _synth_locked(text, use, kind, model, key)
+            _st["last_used"] = time.time()
+            return res
         finally:
             _synth_lock.release()
     finally:
@@ -1132,9 +1249,13 @@ def _respond(text: str, fmt: str, lang: str, t0: float):
 
 @app.get("/health")
 def health():
-    return {"ok": bool(_st["ready"]) and not _st["error"], "engine": ENGINE, "voice": VOICE,
+    return {"ok": not _st["error"], "engine": ENGINE, "voice": VOICE,
             "langs": _st["langs"], "exag": EXAG, "cfg": CFG, "ref": REF, "device": DEVICE,
-            "ready": _st["ready"], "error": _st["error"], "load_s": _st["load_s"],
+            "ready": _st["ready"], "warm": _st["ready"], "on_demand": not TTS_PRELOAD,
+            "idle_unload_s": TTS_IDLE_UNLOAD, "loads": _st.get("loads", 0),
+            "unloads": _st.get("unloads", 0),
+            "last_used_s_ago": (round(time.time() - _st["last_used"]) if _st["last_used"] else None),
+            "error": _st["error"], "load_s": _st["load_s"],
             "cache": {"entries": len(_cache), "mb": round(_cache_bytes / 1048576, 1),
                       "hits": _stats["hits"], "misses": _stats["misses"], "busy": _stats["busy"]},
             "queue": _waiting}
